@@ -54,6 +54,80 @@ public class Notification implements Parcelable {
 
 	public String category;
 
+	public int number;
+
+	public int color;
+
+	public PendingIntent contentIntent;
+
+	public PendingIntent fullScreenIntent;
+
+	public Bitmap largeIcon;
+
+	public RemoteViews tickerView;
+
+	String group;
+
+	int priority;
+
+	int visibility;
+
+	int groupAlertBehavior;
+
+	int badgeIconType;
+
+	String shortcutId;
+
+	long timeoutAfter;
+
+	boolean showWhen = true;
+
+	String sortKey;
+
+	CharSequence contentInfo;
+
+	CharSequence subText;
+
+	CharSequence settingsText;
+
+	String shortCriticalText;
+
+	boolean hasSummarizedContent;
+
+	boolean usesChronometer;
+
+	boolean chronometerCountDown;
+
+	boolean localOnly;
+
+	boolean colorized;
+
+	boolean allowSystemGeneratedContextualActions;
+
+	boolean requestPromotedOngoing;
+
+	int foregroundServiceBehavior;
+
+	android.content.LocusId locusId;
+
+	CharSequence[] remoteInputHistory;
+
+	int progressMax;
+
+	int progress;
+
+	boolean progressIndeterminate;
+
+	Icon smallIcon;
+
+	Icon largeIconIcon;
+
+	Notification publicVersion;
+
+	List<Person> persons = new ArrayList<Person>();
+
+	List<Action> contextualActions = new ArrayList<Action>();
+
 	String text;
 	String title;
 	List<Action> actions = new ArrayList<Action>();
@@ -67,7 +141,7 @@ public class Notification implements Parcelable {
 		return "Notification [" + title + ", " + text + ", " + actions + "]";
 	}
 
-	public String getGroup() { return null; }
+	public String getGroup() { return group; }
 
 	public String getChannelId() {
 		return channelId;
@@ -75,6 +149,62 @@ public class Notification implements Parcelable {
 
 	public void setChannelId(String channelId) {
 		this.channelId = channelId;
+	}
+
+	public Icon getSmallIcon() {
+		return smallIcon;
+	}
+
+	public Icon getLargeIcon() {
+		return largeIconIcon;
+	}
+
+	public android.content.LocusId getLocusId() {
+		return locusId;
+	}
+
+	public boolean getAllowSystemGeneratedContextualActions() {
+		return allowSystemGeneratedContextualActions;
+	}
+
+	public boolean hasSummarizedContent() {
+		return hasSummarizedContent;
+	}
+
+	public boolean isRequestPromotedOngoing() {
+		return requestPromotedOngoing;
+	}
+
+	public int getBadgeIconType() {
+		return badgeIconType;
+	}
+
+	public int getGroupAlertBehavior() {
+		return groupAlertBehavior;
+	}
+
+	public CharSequence getSettingsText() {
+		return settingsText;
+	}
+
+	public String getShortCriticalText() {
+		return shortCriticalText;
+	}
+
+	public String getShortcutId() {
+		return shortcutId;
+	}
+
+	public String getSortKey() {
+		return sortKey;
+	}
+
+	public java.util.List<Action> getContextualActions() {
+		return contextualActions;
+	}
+
+	public long getTimeoutAfter() {
+		return timeoutAfter;
 	}
 
 	public static class Builder {
@@ -90,20 +220,20 @@ public class Notification implements Parcelable {
 			this(context);
 		}
 
-		public Builder setWhen(long when) { return this; }
+		public Builder setWhen(long when) { notification.when = when; return this; }
 
 		public Builder setSmallIcon(int icon, int level) {
 			notification.iconPath = mContext.getString(icon);
 			return this;
 		}
 
-		public Builder setContent(RemoteViews contentView) { return this; }
+		public Builder setContent(RemoteViews contentView) { notification.contentView = contentView; return this; }
 
-		public Builder setTicker(CharSequence tickerText, RemoteViews contentView) { return this; }
+		public Builder setTicker(CharSequence tickerText, RemoteViews contentView) { notification.tickerText = tickerText; notification.tickerView = contentView; return this; }
 
-		public Builder setVibrate(long[] pattern) { return this; }
+		public Builder setVibrate(long[] pattern) { notification.vibrate = pattern; return this; }
 
-		public Builder setLights(int argb, int onMs, int offMs) { return this; }
+		public Builder setLights(int argb, int onMs, int offMs) { notification.ledARGB = argb; notification.ledOnMS = onMs; notification.ledOffMS = offMs; return this; }
 
 		public Builder setOngoing(boolean ongoing) {
 			notification.ongoing = ongoing;
@@ -115,11 +245,11 @@ public class Notification implements Parcelable {
 			return this;
 		}
 
-		public Builder setOnlyAlertOnce(boolean onlyAlertOnce) { return this; }
+		public Builder setOnlyAlertOnce(boolean onlyAlertOnce) { if (onlyAlertOnce) notification.flags |= 0x8; else notification.flags &= ~0x8; return this; }
 
-		public Builder setAutoCancel(boolean autoCancel) { return this; }
+		public Builder setAutoCancel(boolean autoCancel) { if (autoCancel) notification.flags |= 0x10; else notification.flags &= ~0x10; return this; }
 
-		public Builder setDefaults(int defaults) { return this; }
+		public Builder setDefaults(int defaults) { notification.defaults = defaults; return this; }
 
 		public Builder setContentTitle(CharSequence title) {
 			notification.title = title != null ? title.toString() : null;
@@ -131,48 +261,49 @@ public class Notification implements Parcelable {
 			return this;
 		}
 
-		public Builder setContentInfo(CharSequence info) { return this; }
+		public Builder setContentInfo(CharSequence info) { notification.contentInfo = info; return this; }
 
 		public Builder setContentIntent(PendingIntent intent) {
 			notification.intent = intent;
+			notification.contentIntent = intent;
 			return this;
 		}
 
-		public Builder setDeleteIntent(PendingIntent intent) { return this; }
+		public Builder setDeleteIntent(PendingIntent intent) { notification.deleteIntent = intent; return this; }
 
-		public Builder setFullScreenIntent(PendingIntent intent, boolean highPriority) { return this; }
+		public Builder setFullScreenIntent(PendingIntent intent, boolean highPriority) { notification.fullScreenIntent = intent; return this; }
 
-		public Builder setLargeIcon(Bitmap icon) { return this; }
+		public Builder setLargeIcon(Bitmap icon) { notification.largeIcon = icon; return this; }
 
-		public Builder setNumber(int number) { return this; }
+		public Builder setNumber(int number) { notification.number = number; return this; }
 
-		public Builder setProgress(int max, int progress, boolean indeterminate) { return this; }
+		public Builder setProgress(int max, int progress, boolean indeterminate) { notification.progressMax = max; notification.progress = progress; notification.progressIndeterminate = indeterminate; return this; }
 
-		public Builder setSubText(CharSequence subText) { return this; }
+		public Builder setSubText(CharSequence subText) { notification.subText = subText; return this; }
 
-		public Builder setUsesChronometer(boolean useChronometer) { return this; }
+		public Builder setUsesChronometer(boolean useChronometer) { notification.usesChronometer = useChronometer; return this; }
 
-		public Builder setPriority(int priority) { return this; }
+		public Builder setPriority(int priority) { notification.priority = priority; return this; }
 
-		public Builder setShowWhen(boolean showWhen) { return this; }
+		public Builder setShowWhen(boolean showWhen) { notification.showWhen = showWhen; return this; }
 
-		public Builder setLocalOnly(boolean localOnly) { return this; }
+		public Builder setLocalOnly(boolean localOnly) { notification.localOnly = localOnly; return this; }
 
-		public Builder setGroup(String group) { return this; }
+		public Builder setGroup(String group) { notification.group = group; return this; }
 
-		public Builder setSortKey(String sortKey) { return this; }
+		public Builder setSortKey(String sortKey) { notification.sortKey = sortKey; return this; }
 
-		public Builder setGroupSummary(boolean isGroupSummary) { return this; }
+		public Builder setGroupSummary(boolean isGroupSummary) { if (isGroupSummary) notification.flags |= 0x200; else notification.flags &= ~0x200; return this; }
 
-		public Builder setCategory(String category) { return this; }
+		public Builder setCategory(String category) { notification.category = category; return this; }
 
-		public Builder setColor(int argb) { return this; }
+		public Builder setColor(int argb) { notification.color = argb; return this; }
 
-		public Builder setVisibility(int visibility) { return this; }
+		public Builder setVisibility(int visibility) { notification.visibility = visibility; return this; }
 
-		public Builder setPublicVersion(Notification notification) { return this; }
+		public Builder setPublicVersion(Notification notification) { this.notification.publicVersion = notification; return this; }
 
-		public Builder setSound(Uri sound, AudioAttributes audioAttributes) { return this; }
+		public Builder setSound(Uri sound, AudioAttributes audioAttributes) { notification.sound = sound; notification.audioAttributes = audioAttributes; return this; }
 
 		public Builder addAction(Action action) {
 			notification.actions.add(action);
@@ -187,29 +318,102 @@ public class Notification implements Parcelable {
 			return this;
 		}
 
-		public Builder setExtras(Bundle extras) { return this; }
+		public Builder setExtras(Bundle extras) { notification.extras = extras; return this; }
 
-		public Builder setLargeIcon(Icon icon) { return this; }
+		public Builder setLargeIcon(Icon icon) { notification.largeIconIcon = icon; return this; }
 
-		public Builder setRemoteInputHistory(CharSequence[] history) { return this; }
+		public Builder setRemoteInputHistory(CharSequence[] history) { notification.remoteInputHistory = history; return this; }
 
-		public Builder setBadgeIconType(int iconType) { return this; }
+		public Builder setBadgeIconType(int iconType) { notification.badgeIconType = iconType; return this; }
 
-		public Builder setSettingsText(CharSequence settingsText) { return this; }
+		public Builder setSettingsText(CharSequence settingsText) { notification.settingsText = settingsText; return this; }
 
-		public Builder setShortcutId(String shortcutId) { return this; }
+		public Builder setShortcutId(String shortcutId) { notification.shortcutId = shortcutId; return this; }
 
-		public Builder setTimeoutAfter(long timeout) { return this; }
+		public Builder setTimeoutAfter(long timeout) { notification.timeoutAfter = timeout; return this; }
 
-		public Builder setGroupAlertBehavior(int groupAlertBehavior) { return this; }
+		public Builder setGroupAlertBehavior(int groupAlertBehavior) { notification.groupAlertBehavior = groupAlertBehavior; return this; }
 
-		public Builder setSound(Uri sound) { return this; }
+		public Builder setSound(Uri sound) { notification.sound = sound; return this; }
 
 		public Builder setSmallIcon(int icon) { return this.setSmallIcon(icon, -1); }
 
-		public Builder setTicker(CharSequence tickerText) { return this; }
+		public Builder setTicker(CharSequence tickerText) { notification.tickerText = tickerText; return this; }
 
-		public Builder addExtras(Bundle bundle) { return this; }
+		public Builder addExtras(Bundle bundle) { if (bundle != null) { if (notification.extras == null) notification.extras = new Bundle(); notification.extras.putAll(bundle); } return this; }
+
+		public Notification getNotification() {
+			return notification;
+		}
+
+		public Builder addAction(int icon, CharSequence title, PendingIntent intent) {
+			return addAction(new Action.Builder(icon, title, intent).build());
+		}
+
+		public Builder setActions(Action... actions) {
+			if (actions != null) {
+				for (Action action : actions) {
+					if (action != null)
+						addAction(action);
+				}
+			}
+			return this;
+		}
+
+		public Builder addPerson(Person person) {
+			if (person != null)
+				notification.persons.add(person);
+			return this;
+		}
+
+		public Builder addPerson(String uri) {
+			return addPerson(new Person.Builder().setUri(uri).build());
+		}
+
+		public Builder setSmallIcon(Icon icon) {
+			notification.smallIcon = icon;
+			return this;
+		}
+
+		public Builder setChronometerCountDown(boolean countDown) {
+			notification.chronometerCountDown = countDown;
+			return this;
+		}
+
+		public Builder setColorized(boolean colorized) {
+			notification.colorized = colorized;
+			return this;
+		}
+
+		public Builder setForegroundServiceBehavior(int behavior) {
+			notification.foregroundServiceBehavior = behavior;
+			return this;
+		}
+
+		public Builder setHasSummarizedContent(boolean hasSummarizedContent) {
+			notification.hasSummarizedContent = hasSummarizedContent;
+			return this;
+		}
+
+		public Builder setRequestPromotedOngoing(boolean requestPromotedOngoing) {
+			notification.requestPromotedOngoing = requestPromotedOngoing;
+			return this;
+		}
+
+		public Builder setShortCriticalText(String text) {
+			notification.shortCriticalText = text;
+			return this;
+		}
+
+		public Builder setAllowSystemGeneratedContextualActions(boolean allow) {
+			notification.allowSystemGeneratedContextualActions = allow;
+			return this;
+		}
+
+		public Builder setLocusId(android.content.LocusId locusId) {
+			notification.locusId = locusId;
+			return this;
+		}
 
 		public Notification build() {
 			return notification;
