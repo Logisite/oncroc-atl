@@ -263,6 +263,17 @@ public class TextView extends View {
 
 	@Export
 	protected void onTextChanged(CharSequence text, int start, int lengthBefore, int lengthAfter) {
+		if (android.view.accessibility.AccessibilityManager.hasServices()) {
+			android.view.accessibility.AccessibilityEvent event =
+				android.view.accessibility.AccessibilityEvent.obtain(
+					android.view.accessibility.AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED);
+			event.setSource(this);
+			event.setFromIndex(start);
+			event.setRemovedCount(lengthBefore);
+			event.setAddedCount(lengthAfter);
+			event.getText().add(text);
+			android.view.accessibility.AccessibilityManager.dispatchEvent(event);
+		}
 		if (textChangeListeners == null)
 			return;
 		for (TextWatcher listener : textChangeListeners)

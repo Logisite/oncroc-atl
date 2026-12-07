@@ -1420,6 +1420,13 @@ public class View implements Drawable.Callback {
 	public boolean requestFocus(int direction, Rect previouslyFocusedRect) {
 		if (atl_enabled && atl_focusable && visibility == VISIBLE) {
 			nativeRequestFocus(widget, direction);
+			if (android.view.accessibility.AccessibilityManager.hasServices()) {
+				android.view.accessibility.AccessibilityEvent event =
+					android.view.accessibility.AccessibilityEvent.obtain(
+						android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);
+				event.setSource(this);
+				android.view.accessibility.AccessibilityManager.dispatchEvent(event);
+			}
 			return true;
 		}
 		return false;
@@ -2214,7 +2221,15 @@ public class View implements Drawable.Callback {
 
 	@Export
 	public boolean performClick() {
-		return callOnClick();
+		boolean handled = callOnClick();
+		if (handled && android.view.accessibility.AccessibilityManager.hasServices()) {
+			android.view.accessibility.AccessibilityEvent event =
+				android.view.accessibility.AccessibilityEvent.obtain(
+					android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED);
+			event.setSource(this);
+			android.view.accessibility.AccessibilityManager.dispatchEvent(event);
+		}
+		return handled;
 	}
 
 	public void playSoundEffect(int soundConstant) {}

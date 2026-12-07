@@ -149,6 +149,13 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, La
 	@Export
 	protected void onCreate(Bundle savedInstanceState) {
 		Slog.i(TAG, "- onCreate - yay!");
+		try {
+			android.view.accessibility.AccessibilityManager.registerWindow(
+				getWindow().getDecorView());
+		} catch (Exception e) {
+			// Window not created yet in some launch paths;
+			// getRootInActiveWindow then reports no window.
+		}
 
 		for (Fragment fragment : fragments) {
 			fragment.onCreate(savedInstanceState);
