@@ -40,6 +40,8 @@ class ComposingText {
  */
 public class BaseInputConnection implements InputConnection {
 
+	private final android.os.Handler mHandler = new android.os.Handler();
+
 	BaseInputConnection(InputMethodManager mgr, boolean fullEditor) {
 	}
 
@@ -230,6 +232,77 @@ public class BaseInputConnection implements InputConnection {
 	 * Default implementation calls {@link #finishComposingText()} and {@code
 	 * setImeConsumesInput(false)}.
 	 */
+	@Override
+	public android.os.Handler getHandler() {
+		return mHandler;
+	}
+
+	/**
+	 * Rich-content insertion is not supported by this hollow
+	 * base; editors with real text buffers override it.
+	 */
+	@Override
+	public boolean commitContent(InputContentInfo inputContentInfo,
+	                             int inputContentInfoFlags, Bundle opts) {
+		return false;
+	}
+
+	/**
+	 * Convert code-point lengths to char lengths against the
+	 * surrounding text and delegate to deleteSurroundingText.
+	 * The hollow base ultimately discards the deletion, but
+	 * subclasses with real editables get correct counts.
+	 */
+	@Override
+	public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+		if (beforeLength < 0 || afterLength < 0)
+			return false;
+		int beforeChars = codePointLengthToCharLength(
+			getTextBeforeCursor(beforeLength * 2, 0), beforeLength, true);
+		int afterChars = codePointLengthToCharLength(
+			getTextAfterCursor(afterLength * 2, 0), afterLength, false);
+		return deleteSurroundingText(beforeChars, afterChars);
+	}
+
+	private int codePointLengthToCharLength(CharSequence text, int codePoints, boolean fromEnd) {
+		if (text == null)
+			return (fromEnd ? beforeFallback(codePoints) : codePoints);
+		int remaining = codePoints;
+		int index = fromEnd ? text.length() : 0;
+		int consumed = 0;
+		while (remaining > 0) {
+			int next;
+			if (fromEnd) {
+				if (index <= 0)
+					break;
+				next = text.toString().codePointBefore(index);
+				index -= Character.charCount(next);
+			} else {
+				if (index >= text.length())
+					break;
+				next = text.toString().codePointAt(index);
+				index += Character.charCount(next);
+			}
+			consumed += Character.charCount(next);
+			remaining--;
+		}
+		return consumed;
+	}
+
+	private int beforeFallback(int codePoints) {
+		return codePoints;
+	}
+
+	/**
+	 * Cursor anchor reporting is not wired in the hollow
+	 * base (the native keyboard reads the connection
+	 * directly), so requests are declined.
+	 */
+	@Override
+	public boolean requestCursorUpdates(int cursorUpdateMode) {
+		return false;
+	}
+
 	@Override
 	public void closeConnection() {
 		finishComposingText();

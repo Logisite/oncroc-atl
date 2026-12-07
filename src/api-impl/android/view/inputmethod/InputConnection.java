@@ -15,10 +15,16 @@
  */
 package android.view.inputmethod;
 import android.atl.annotation.Export;
+import android.graphics.RectF;
 import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.Handler;
 import android.view.KeyEvent;
-
-class ExtractedText {}
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 /**
  * The InputConnection interface is the communication channel from an
@@ -45,6 +51,37 @@ public interface InputConnection {
 	 * like to receive updates when the extracted text changes.
 	 */
 	public static final int GET_EXTRACTED_TEXT_MONITOR = 0x0001;
+
+	/** Cursor update request: report changes immediately. */
+	public static final int CURSOR_UPDATE_IMMEDIATE = 1;
+	/** Cursor update request: monitor cursor continuously. */
+	public static final int CURSOR_UPDATE_MONITOR = 2;
+	/** Cursor update filter: editor bounds. */
+	public static final int CURSOR_UPDATE_FILTER_EDITOR_BOUNDS = 4;
+	/** Cursor update filter: character bounds. */
+	public static final int CURSOR_UPDATE_FILTER_CHARACTER_BOUNDS = 8;
+	/** Cursor update filter: insertion marker. */
+	public static final int CURSOR_UPDATE_FILTER_INSERTION_MARKER = 16;
+	/** Cursor update filter: visible line bounds. */
+	public static final int CURSOR_UPDATE_FILTER_VISIBLE_LINE_BOUNDS = 32;
+	/** Cursor update filter: text appearance. */
+	public static final int CURSOR_UPDATE_FILTER_TEXT_APPEARANCE = 64;
+
+	/** InputContentInfo flag: grant read permission for the content URI. */
+	public static final int INPUT_CONTENT_GRANT_READ_URI_PERMISSION = 1;
+
+	/** Handwriting gesture result: no result yet / unknown. */
+	public static final int HANDWRITING_GESTURE_RESULT_UNKNOWN = 0;
+	/** Handwriting gesture result: gesture performed successfully. */
+	public static final int HANDWRITING_GESTURE_RESULT_SUCCESS = 1;
+	/** Handwriting gesture result: gestures are unsupported. */
+	public static final int HANDWRITING_GESTURE_RESULT_UNSUPPORTED = 2;
+	/** Handwriting gesture result: gesture performed but failed. */
+	public static final int HANDWRITING_GESTURE_RESULT_FAILED = 3;
+	/** Handwriting gesture result: gesture cancelled by the user. */
+	public static final int HANDWRITING_GESTURE_RESULT_CANCELLED = 4;
+	/** Handwriting gesture result: editor fell back to inserting text. */
+	public static final int HANDWRITING_GESTURE_RESULT_FALLBACK = 5;
 
 	/**
 	 * Get <var>n</var> characters of text before the current cursor position.
@@ -368,5 +405,179 @@ public interface InputConnection {
 	 *
 	 * <p>Note: This does nothing when called from input methods.</p>
 	 */
+	/**
+	 * Handler on which IME callbacks for this connection run.
+	 */
+	Handler getHandler();
+
+	/**
+	 * Commit rich content (image, sticker, ...) from the IME.
+	 * The default hollow connection accepts nothing; editors
+	 * with rich-content support override it.
+	 */
+	boolean commitContent(InputContentInfo inputContentInfo, int inputContentInfoFlags,
+	                      Bundle opts);
+
+	/**
+	 * Delete surrounding text measured in Unicode code points.
+	 */
+	boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength);
+
+	/**
+	 * Request cursor anchor updates. Returns false when the
+	 * editor does not report cursor anchors (the common case
+	 * until the native keyboard path needs them).
+	 */
+	boolean requestCursorUpdates(int cursorUpdateMode);
+
+	/**
+	 * Cursor update request with an explicit new cursor
+	 * position; delegates to the single-argument form.
+	 */
+	default boolean requestCursorUpdates(int cursorUpdateMode, int newCursorPosition) {
+		return requestCursorUpdates(cursorUpdateMode);
+	}
+
+	/**
+	 * Commit text with attributes; attribute-aware editors
+	 * override, the default drops the attributes.
+	 */
+	default boolean commitText(CharSequence text, int newCursorPosition, TextAttribute attr) {
+		return commitText(text, newCursorPosition);
+	}
+
+	/**
+	 * Set composing text with attributes; see commitText.
+	 */
+	default boolean setComposingText(CharSequence text, int newCursorPosition, TextAttribute attr) {
+		return setComposingText(text, newCursorPosition);
+	}
+
+	/**
+	 * Set the composing region with attributes; see commitText.
+	 */
+	default boolean setComposingRegion(int start, int end, TextAttribute attr) {
+		return setComposingRegion(start, end);
+	}
+
+	/**
+	 * Replace the range [start, end) with text, placing the
+	 * cursor according to newCursorPosition relative to the
+	 * replaced range. Default implementation selects the
+	 * range and commits over it.
+	 */
+	default boolean replaceText(int start, int end, CharSequence text,
+	                            int newCursorPosition, TextAttribute attr) {
+		if (start < 0 || end < start)
+			return false;
+		if (!setSelection(start, end))
+			return false;
+		return commitText(text, newCursorPosition);
+	}
+
+	/**
+	 * Surrounding text window around the cursor. The offset
+	 * is the document index where the returned window starts
+	 * when the editor can report it (via extracted text);
+	 * otherwise it is relative to the selection start.
+	 */
+	default SurroundingText getSurroundingText(int beforeLength, int afterLength, int flags) {
+		CharSequence before = getTextBeforeCursor(Math.max(0, beforeLength), flags);
+		CharSequence selected = getSelectedText(flags);
+		CharSequence after = getTextAfterCursor(Math.max(0, afterLength), flags);
+		StringBuilder builder = new StringBuilder();
+		if (before != null)
+			builder.append(before);
+		int selectionStart = builder.length();
+		if (selected != null)
+			builder.append(selected);
+		int selectionEnd = builder.length();
+		if (after != null)
+			builder.append(after);
+		int offset = 0;
+		ExtractedText extracted = getExtractedText(new ExtractedTextRequest(), 0);
+		if (extracted != null && extracted.selectionStart >= 0)
+			offset = extracted.selectionStart - selectionStart;
+		return new SurroundingText(builder, selectionStart, selectionEnd, offset);
+	}
+
+	/**
+	 * Capture a snapshot of the current editor state.
+	 */
+	default TextSnapshot takeSnapshot() {
+		ExtractedText extracted = getExtractedText(new ExtractedTextRequest(), 0);
+		if (extracted != null && extracted.text != null) {
+			int windowStart = extracted.partialStartOffset >= 0
+				? extracted.partialStartOffset : extracted.startOffset;
+			SurroundingText surrounding = new SurroundingText(extracted.text,
+				extracted.selectionStart - windowStart,
+				extracted.selectionEnd - windowStart, windowStart);
+			int compositionStart = extracted.partialStartOffset >= 0
+				? 0 : extracted.selectionStart - windowStart;
+			int compositionEnd = extracted.partialEndOffset >= 0
+				? extracted.partialEndOffset - windowStart : compositionStart;
+			return new TextSnapshot(surrounding, getCursorCapsMode(0),
+				compositionStart, compositionEnd);
+		}
+		SurroundingText surrounding = getSurroundingText(1000, 1000, 0);
+		return new TextSnapshot(surrounding, getCursorCapsMode(0),
+			surrounding.getSelectionStart(), surrounding.getSelectionEnd());
+	}
+
+	/**
+	 * Ask the editor to spell-check. No spell checker is
+	 * wired into the hollow connection, so this is false.
+	 */
+	default boolean performSpellCheck() {
+		return false;
+	}
+
+	/**
+	 * Whether the IME consumes input directly. Default false.
+	 */
+	default boolean setImeConsumesInput(boolean consumesInput) {
+		return false;
+	}
+
+	/**
+	 * Preview a handwriting gesture. No recognizer exists in
+	 * ATL yet, so previews are refused.
+	 */
+	default boolean previewHandwritingGesture(PreviewableHandwritingGesture gesture,
+	                                          CancellationSignal cancellationSignal) {
+		return false;
+	}
+
+	/**
+	 * Perform a handwriting gesture, reporting the
+	 * unsupported result on the given executor.
+	 */
+	default void performHandwritingGesture(final HandwritingGesture gesture,
+	                                       final Executor executor,
+	                                       final IntConsumer resultCallback) {
+		if (executor != null && resultCallback != null) {
+			executor.execute(new Runnable() {
+				public void run() {
+					resultCallback.accept(HANDWRITING_GESTURE_RESULT_UNSUPPORTED);
+				}
+			});
+		}
+	}
+
+	/**
+	 * Request bounds of text in a rectangle. No bounds are
+	 * reported by the hollow connection.
+	 */
+	default void requestTextBoundsInfo(RectF rect, final Executor executor,
+	                                   final Consumer<List<RectF>> callback) {
+		if (executor != null && callback != null) {
+			executor.execute(new Runnable() {
+				public void run() {
+					callback.accept(Collections.<RectF>emptyList());
+				}
+			});
+		}
+	}
+
 	void closeConnection();
 }
