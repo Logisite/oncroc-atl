@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public class NotificationManager {
 
@@ -68,6 +69,13 @@ public class NotificationManager {
 		Collections.synchronizedMap(new HashMap<>());
 
 	private int interruptionFilter = INTERRUPTION_FILTER_ALL;
+
+	private Policy notificationPolicy = new Policy(0, 0, 0);
+
+	private String notificationDelegate;
+
+	private final Map<String, AutomaticZenRule> automaticZenRules =
+		Collections.synchronizedMap(new HashMap<>());
 
 	static List<NotificationChannel> channelsInGroup(String groupId) {
 		List<NotificationChannel> result = new ArrayList<>();
@@ -207,6 +215,211 @@ public class NotificationManager {
 		return new ArrayList<>(GROUP_CACHE.values());
 	}
 
+	public static final class Policy {
+
+		public static final int PRIORITY_CATEGORY_REMINDERS = 1;
+		public static final int PRIORITY_CATEGORY_EVENTS = 2;
+		public static final int PRIORITY_CATEGORY_MESSAGES = 4;
+		public static final int PRIORITY_CATEGORY_CALLS = 8;
+		public static final int PRIORITY_CATEGORY_REPEAT_CALLERS = 16;
+		public static final int PRIORITY_CATEGORY_ALARMS = 32;
+		public static final int PRIORITY_CATEGORY_MEDIA = 64;
+		public static final int PRIORITY_CATEGORY_SYSTEM = 128;
+		public static final int PRIORITY_CATEGORY_CONVERSATIONS = 256;
+
+		public static final int PRIORITY_SENDERS_ANY = 0;
+		public static final int PRIORITY_SENDERS_CONTACTS = 1;
+		public static final int PRIORITY_SENDERS_STARRED = 2;
+
+		private final int priorityCategories;
+		private final int priorityCallers;
+		private final int priorityMessageSenders;
+		private final int priorityConversations;
+		private final int allowAllBypassingDnd;
+
+		public Policy(int priorityCategories, int priorityCallers, int priorityMessageSenders) {
+			this(priorityCategories, priorityCallers, priorityMessageSenders, 0);
+		}
+
+		public Policy(int priorityCategories, int priorityCallers, int priorityMessageSenders,
+				int priorityConversations) {
+			this(priorityCategories, priorityCallers, priorityMessageSenders,
+				priorityConversations, 0);
+		}
+
+		public Policy(int priorityCategories, int priorityCallers, int priorityMessageSenders,
+				int priorityConversations, int allowAllBypassingDnd) {
+			this.priorityCategories = priorityCategories;
+			this.priorityCallers = priorityCallers;
+			this.priorityMessageSenders = priorityMessageSenders;
+			this.priorityConversations = priorityConversations;
+			this.allowAllBypassingDnd = allowAllBypassingDnd;
+		}
+
+		public int getPriorityCategories() {
+			return priorityCategories;
+		}
+
+		public int getPriorityCallers() {
+			return priorityCallers;
+		}
+
+		public int getPriorityMessageSenders() {
+			return priorityMessageSenders;
+		}
+
+		public int getPriorityConversations() {
+			return priorityConversations;
+		}
+
+		public boolean allowAllBypassingDnd() {
+			return allowAllBypassingDnd != 0;
+		}
+
+		@Override
+		public boolean equals(Object o) {
+			if (this == o)
+				return true;
+			if (!(o instanceof Policy))
+				return false;
+			Policy other = (Policy) o;
+			return priorityCategories == other.priorityCategories
+				&& priorityCallers == other.priorityCallers
+				&& priorityMessageSenders == other.priorityMessageSenders
+				&& priorityConversations == other.priorityConversations
+				&& allowAllBypassingDnd == other.allowAllBypassingDnd;
+		}
+
+		@Override
+		public int hashCode() {
+			return Objects.hash(priorityCategories, priorityCallers, priorityMessageSenders,
+				priorityConversations, allowAllBypassingDnd);
+		}
+
+		@Override
+		public String toString() {
+			return "Policy{priorityCategories=" + priorityCategories
+				+ ", priorityCallers=" + priorityCallers
+				+ ", priorityMessageSenders=" + priorityMessageSenders
+				+ ", priorityConversations=" + priorityConversations
+				+ ", allowAllBypassingDnd=" + allowAllBypassingDnd + "}";
+		}
+	}
+
+	public Policy getNotificationPolicy() {
+		return notificationPolicy;
+	}
+
+	public Policy getConsolidatedNotificationPolicy() {
+		/* Zen-rule consolidation is not modeled yet; the stored
+		 * policy is the consolidated answer until daemon DND
+		 * enforcement lands (parity ticket for android.app). */
+		return notificationPolicy;
+	}
+
+	public void setNotificationPolicy(Policy policy) {
+		if (policy != null)
+			notificationPolicy = policy;
+	}
+
+	public boolean areNotificationsPaused() {
+		return interruptionFilter != INTERRUPTION_FILTER_ALL;
+	}
+
+	public boolean shouldHideSilentStatusBarIcons() {
+		return interruptionFilter == INTERRUPTION_FILTER_PRIORITY;
+	}
+
+	public boolean canPostPromotedNotifications() {
+		return false;
+	}
+
+	public boolean canUseFullScreenIntent() {
+		return false;
+	}
+
+	public boolean matchesCallFilter(android.net.Uri uri) {
+		return false;
+	}
+
+	public boolean isNotificationListenerAccessGranted(android.content.ComponentName component) {
+		return false;
+	}
+
+	public int getBubblePreference() {
+		return BUBBLE_PREFERENCE_NONE;
+	}
+
+	public String getNotificationDelegate() {
+		return notificationDelegate;
+	}
+
+	public void setNotificationDelegate(String delegate) {
+		this.notificationDelegate = delegate;
+	}
+
+	public void notifyAsPackage(String pkg, String tag, int id, Notification notification) {
+		if (pkg == null || !pkg.equals(OncrocNotificationClient.packageName()))
+			throw new SecurityException(
+				"notifyAsPackage: only the calling package itself is allowed");
+		notify(tag, id, notification);
+	}
+
+	public void cancelAsPackage(String pkg, String tag, int id) {
+		if (pkg == null || !pkg.equals(OncrocNotificationClient.packageName()))
+			throw new SecurityException(
+				"cancelAsPackage: only the calling package itself is allowed");
+		cancel(tag, id);
+	}
+
+	public String addAutomaticZenRule(AutomaticZenRule rule) {
+		if (rule == null)
+			return null;
+		String id = java.util.UUID.randomUUID().toString();
+		rule.setId(id);
+		automaticZenRules.put(id, rule);
+		return id;
+	}
+
+	public AutomaticZenRule getAutomaticZenRule(String id) {
+		return automaticZenRules.get(id);
+	}
+
+	public Map<String, AutomaticZenRule> getAutomaticZenRules() {
+		synchronized (automaticZenRules) {
+			return new HashMap<>(automaticZenRules);
+		}
+	}
+
+	public boolean updateAutomaticZenRule(String id, AutomaticZenRule rule) {
+		if (id == null || rule == null || !automaticZenRules.containsKey(id))
+			return false;
+		rule.setId(id);
+		automaticZenRules.put(id, rule);
+		return true;
+	}
+
+	public boolean removeAutomaticZenRule(String id) {
+		return automaticZenRules.remove(id) != null;
+	}
+
+	public int getAutomaticZenRuleState(String id) {
+		AutomaticZenRule rule = automaticZenRules.get(id);
+		if (rule == null)
+			return AUTOMATIC_RULE_STATUS_UNKNOWN;
+		return rule.isEnabled() ? AUTOMATIC_RULE_STATUS_ENABLED
+			: AUTOMATIC_RULE_STATUS_DISABLED;
+	}
+
+	public boolean areAutomaticZenRulesUserManaged() {
+		return false;
+	}
+
+	public void setAutomaticZenRuleState(String id, android.service.notification.Condition condition) {
+		/* Condition state pushes are not modeled yet; rules are
+		 * storage-only until daemon DND enforcement lands. */
+	}
+
 	public boolean areNotificationsEnabled() {
 		return true;
 	}
@@ -227,10 +440,6 @@ public class NotificationManager {
 
 	public boolean areBubblesEnabled() {
 		return false;
-	}
-
-	public int getBubblePreference() {
-		return BUBBLE_PREFERENCE_NONE;
 	}
 
 	public boolean canNotifyAsPackage(String pkg) {
