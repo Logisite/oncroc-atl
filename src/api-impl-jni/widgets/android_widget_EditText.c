@@ -69,3 +69,36 @@ JNIEXPORT jstring JNICALL Java_android_widget_EditText_native_1getHint(JNIEnv *e
 	const char *text = gtk_text_get_placeholder_text(gtk_text);
 	return _JSTRING(text);
 }
+
+JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setSelection(JNIEnv *env, jobject this, jlong widget_ptr, jint start, jint stop)
+{
+	GtkText *gtk_text = GTK_TEXT(_PTR(widget_ptr));
+	GtkEditable *editable = GTK_EDITABLE(gtk_text);
+
+	if (start != stop)
+		gtk_editable_select_region(editable, start, stop);
+	else
+		gtk_editable_set_position(editable, start);
+}
+
+JNIEXPORT jint JNICALL Java_android_widget_EditText_native_1getSelectionStart(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	GtkText *gtk_text = GTK_TEXT(_PTR(widget_ptr));
+	GtkEditable *editable = GTK_EDITABLE(gtk_text);
+	int start, end;
+
+	if (gtk_editable_get_selection_bounds(editable, &start, &end))
+		return start;
+	return gtk_editable_get_position(editable);
+}
+
+JNIEXPORT jint JNICALL Java_android_widget_EditText_native_1getSelectionEnd(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	GtkText *gtk_text = GTK_TEXT(_PTR(widget_ptr));
+	GtkEditable *editable = GTK_EDITABLE(gtk_text);
+	int start, end;
+
+	if (gtk_editable_get_selection_bounds(editable, &start, &end))
+		return end;
+	return gtk_editable_get_position(editable);
+}
