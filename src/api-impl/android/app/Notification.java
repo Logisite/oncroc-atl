@@ -10,11 +10,50 @@ import android.os.Bundle;
 import android.os.Parcelable;
 import android.widget.RemoteViews;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 public class Notification implements Parcelable {
 
 	public static final AudioAttributes AUDIO_ATTRIBUTES_DEFAULT = new AudioAttributes();
+
+	public static final int BADGE_ICON_NONE = 0;
+	public static final int BADGE_ICON_SMALL = 1;
+	public static final int BADGE_ICON_LARGE = 2;
+
+	public static final int COLOR_DEFAULT = 0;
+
+	public static final int DEFAULT_ALL = -1;
+	public static final int DEFAULT_SOUND = 1;
+	public static final int DEFAULT_VIBRATE = 2;
+	public static final int DEFAULT_LIGHTS = 4;
+
+	public static final int FLAG_SHOW_LIGHTS = 1;
+	public static final int FLAG_ONGOING_EVENT = 2;
+	public static final int FLAG_INSISTENT = 4;
+	public static final int FLAG_ONLY_ALERT_ONCE = 8;
+	public static final int FLAG_AUTO_CANCEL = 16;
+	public static final int FLAG_NO_CLEAR = 32;
+	public static final int FLAG_FOREGROUND_SERVICE = 64;
+	public static final int FLAG_HIGH_PRIORITY = 128;
+	public static final int FLAG_LOCAL_ONLY = 256;
+	public static final int FLAG_GROUP_SUMMARY = 512;
+	public static final int FLAG_BUBBLE = 4096;
+	public static final int FLAG_PROMOTED_ONGOING = 262144;
+
+	public static final int GROUP_ALERT_ALL = 0;
+	public static final int GROUP_ALERT_SUMMARY = 1;
+	public static final int GROUP_ALERT_CHILDREN = 2;
+
+	public static final int PRIORITY_MIN = -2;
+	public static final int PRIORITY_LOW = -1;
+	public static final int PRIORITY_DEFAULT = 0;
+	public static final int PRIORITY_HIGH = 1;
+	public static final int PRIORITY_MAX = 2;
+
+	public static final int VISIBILITY_PRIVATE = 0;
+	public static final int VISIBILITY_PUBLIC = 1;
+	public static final int VISIBILITY_SECRET = -1;
 
 	public long when;
 
@@ -74,9 +113,9 @@ public class Notification implements Parcelable {
 
 	String group;
 
-	int priority;
+	public int priority;
 
-	int visibility;
+	public int visibility;
 
 	int groupAlertBehavior;
 
@@ -128,7 +167,9 @@ public class Notification implements Parcelable {
 
 	Icon largeIconIcon;
 
-	Notification publicVersion;
+	public Notification publicVersion;
+
+	BubbleMetadata bubbleMetadata;
 
 	List<Person> persons = new ArrayList<Person>();
 
@@ -136,7 +177,7 @@ public class Notification implements Parcelable {
 
 	String text;
 	String title;
-	List<Action> actions = new ArrayList<Action>();
+	public Action[] actions;
 	PendingIntent intent;
 	String iconPath;
 	boolean ongoing;
@@ -144,7 +185,7 @@ public class Notification implements Parcelable {
 	Style style;
 
 	public String toString() {
-		return "Notification [" + title + ", " + text + ", " + actions + "]";
+		return "Notification [" + title + ", " + text + ", " + Arrays.toString(actions) + "]";
 	}
 
 	public String getGroup() { return group; }
@@ -190,7 +231,11 @@ public class Notification implements Parcelable {
 		n.tickerView = tickerView;
 		n.text = text;
 		n.title = title;
-		n.actions = new ArrayList<Action>(actions);
+		if (actions != null) {
+			n.actions = new Action[actions.length];
+			for (int i = 0; i < actions.length; i++)
+				n.actions[i] = actions[i].clone();
+		}
 		n.intent = intent;
 		n.iconPath = iconPath;
 		n.ongoing = ongoing;
@@ -244,6 +289,10 @@ public class Notification implements Parcelable {
 
 	public Icon getLargeIcon() {
 		return largeIconIcon;
+	}
+
+	public BubbleMetadata getBubbleMetadata() {
+		return bubbleMetadata;
 	}
 
 	public android.content.LocusId getLocusId() {
@@ -393,7 +442,9 @@ public class Notification implements Parcelable {
 		public Builder setSound(Uri sound, AudioAttributes audioAttributes) { notification.sound = sound; notification.audioAttributes = audioAttributes; return this; }
 
 		public Builder addAction(Action action) {
-			notification.actions.add(action);
+			int len = notification.actions == null ? 0 : notification.actions.length;
+			notification.actions = Arrays.copyOf(notification.actions, len + 1);
+			notification.actions[len] = action;
 			return this;
 		}
 
@@ -525,6 +576,51 @@ public class Notification implements Parcelable {
 			return this;
 		}
 
+		public Builder setBubbleMetadata(BubbleMetadata bubbleMetadata) {
+			notification.bubbleMetadata = bubbleMetadata;
+			return this;
+		}
+
+		public Builder setSound(Uri sound, int streamType) {
+			notification.sound = sound;
+			notification.audioStreamType = streamType;
+			return this;
+		}
+
+		public Style getStyle() {
+			return notification.style;
+		}
+
+		public Bundle getExtras() {
+			if (notification.extras == null)
+				notification.extras = new Bundle();
+			return notification.extras;
+		}
+
+		public Builder extend(Extender extender) {
+			if (extender != null)
+				extender.extend(this);
+			return this;
+		}
+
+		public RemoteViews createContentView() {
+			return notification.customContentView;
+		}
+
+		public RemoteViews createBigContentView() {
+			return notification.customBigContentView;
+		}
+
+		public RemoteViews createHeadsUpContentView() {
+			return notification.customHeadsUpContentView;
+		}
+
+		public static Builder recoverBuilder(Context context, Notification notification) {
+			Builder builder = new Builder(context);
+			builder.notification = notification;
+			return builder;
+		}
+
 		public Notification build() {
 			return notification;
 		}
@@ -532,39 +628,189 @@ public class Notification implements Parcelable {
 
 	public static class Action {
 
-		int icon;
-		String title;
-		PendingIntent intent;
+		public static final int SEMANTIC_ACTION_NONE = 0;
+		public static final int SEMANTIC_ACTION_REPLY = 1;
+		public static final int SEMANTIC_ACTION_MARK_AS_READ = 2;
+		public static final int SEMANTIC_ACTION_MARK_AS_UNREAD = 3;
+		public static final int SEMANTIC_ACTION_DELETE = 4;
+		public static final int SEMANTIC_ACTION_ARCHIVE = 5;
+		public static final int SEMANTIC_ACTION_MUTE = 6;
+		public static final int SEMANTIC_ACTION_UNMUTE = 7;
+		public static final int SEMANTIC_ACTION_THUMBS_UP = 8;
+		public static final int SEMANTIC_ACTION_THUMBS_DOWN = 9;
+		public static final int SEMANTIC_ACTION_CALL = 10;
+		public static final int SEMANTIC_ACTION_MARK_CONVERSATION_AS_PRIORITY = 11;
+		public static final int SEMANTIC_ACTION_CONVERSATION_IS_PHISHING = 12;
+
+		public int icon;
+		public CharSequence title;
+		public PendingIntent actionIntent;
+
+		private Icon mIcon;
+		private Bundle mExtras;
+		private RemoteInput[] mRemoteInputs;
+		private boolean mAllowGeneratedReplies = true;
+		private boolean mAuthenticationRequired;
+		private boolean mIsContextual;
+		private int mSemanticAction;
+
+		public Action() {
+		}
+
+		public Action(int icon, CharSequence title, PendingIntent intent) {
+			this.icon = icon;
+			this.title = title;
+			this.actionIntent = intent;
+		}
+
+		public Icon getIcon() {
+			return mIcon;
+		}
+
+		public CharSequence getTitle() {
+			return title;
+		}
+
+		public PendingIntent getIntent() {
+			return actionIntent;
+		}
+
+		public Bundle getExtras() {
+			return mExtras;
+		}
+
+		public RemoteInput[] getRemoteInputs() {
+			return mRemoteInputs;
+		}
+
+		public RemoteInput[] getDataOnlyRemoteInputs() {
+			if (mRemoteInputs == null)
+				return null;
+			java.util.List<RemoteInput> result = new java.util.ArrayList<RemoteInput>();
+			for (RemoteInput input : mRemoteInputs) {
+				if (input.isDataOnlyResult())
+					result.add(input);
+			}
+			return result.toArray(new RemoteInput[0]);
+		}
+
+		public boolean getAllowGeneratedReplies() {
+			return mAllowGeneratedReplies;
+		}
+
+		public boolean isAuthenticationRequired() {
+			return mAuthenticationRequired;
+		}
+
+		public boolean isContextual() {
+			return mIsContextual;
+		}
+
+		public int getSemanticAction() {
+			return mSemanticAction;
+		}
+
+		public int describeContents() {
+			return 0;
+		}
+
+		@Override
+		public Action clone() {
+			Action copy = new Action();
+			copy.icon = icon;
+			copy.title = title;
+			copy.actionIntent = actionIntent;
+			copy.mIcon = mIcon;
+			copy.mExtras = mExtras != null ? new Bundle(mExtras) : null;
+			copy.mRemoteInputs = mRemoteInputs != null ? mRemoteInputs.clone() : null;
+			copy.mAllowGeneratedReplies = mAllowGeneratedReplies;
+			copy.mAuthenticationRequired = mAuthenticationRequired;
+			copy.mIsContextual = mIsContextual;
+			copy.mSemanticAction = mSemanticAction;
+			return copy;
+		}
 
 		public String toString() {
-			return "Action [" + icon + ", " + title + ", " + intent + "]";
+			return "Action [" + icon + ", " + title + ", " + actionIntent + "]";
+		}
+
+		public interface Extender {
+			void extend(Builder builder);
 		}
 
 		public static final class Builder {
 
-			private Action action;
+			private final Action action;
+
 			public Builder(int icon, CharSequence title, PendingIntent intent) {
-				action = new Action();
-				action.icon = icon;
-				action.title = String.valueOf(title);
-				action.intent = intent;
+				action = new Action(icon, title, intent);
 			}
 
 			public Builder(Icon icon, CharSequence title, PendingIntent intent) {
-				this(0, title, intent);
+				action = new Action(0, title, intent);
+				action.mIcon = icon;
 			}
 
-			public Builder addExtras(Bundle extras) { return this; }
+			public Builder(Action action) {
+				this.action = action.clone();
+			}
 
-			public Builder addRemoteInput(RemoteInput remoteInput) { return this; }
+			public Builder addExtras(Bundle extras) {
+				if (extras != null) {
+					if (action.mExtras == null)
+						action.mExtras = new Bundle();
+					action.mExtras.putAll(extras);
+				}
+				return this;
+			}
 
-			public Builder setAllowGeneratedReplies(boolean allowGeneratedReplies) { return this; }
+			public Bundle getExtras() {
+				if (action.mExtras == null)
+					action.mExtras = new Bundle();
+				return action.mExtras;
+			}
+
+			public Builder addRemoteInput(RemoteInput remoteInput) {
+				if (remoteInput != null) {
+					int len = action.mRemoteInputs == null ? 0 : action.mRemoteInputs.length;
+					action.mRemoteInputs = java.util.Arrays.copyOf(action.mRemoteInputs, len + 1);
+					action.mRemoteInputs[len] = remoteInput;
+				}
+				return this;
+			}
+
+			public Builder setAllowGeneratedReplies(boolean allowGeneratedReplies) {
+				action.mAllowGeneratedReplies = allowGeneratedReplies;
+				return this;
+			}
+
+			public Builder setAuthenticationRequired(boolean authenticationRequired) {
+				action.mAuthenticationRequired = authenticationRequired;
+				return this;
+			}
+
+			public Builder setContextual(boolean isContextual) {
+				action.mIsContextual = isContextual;
+				return this;
+			}
+
+			public Builder setSemanticAction(int semanticAction) {
+				action.mSemanticAction = semanticAction;
+				return this;
+			}
+
+			public Builder extend(Extender extender) {
+				if (extender != null)
+					extender.extend(this);
+				return this;
+			}
 
 			public Action build() {
 				return action;
 			}
 		}
 	}
+
 
 	public static abstract class Style {}
 
@@ -595,5 +841,152 @@ public class Notification implements Parcelable {
 		public InboxStyle setSummaryText(CharSequence summaryText) { return this; }
 
 		public InboxStyle addLine(CharSequence line) { return this; }
+	}
+
+	public interface Extender {
+		void extend(Builder builder);
+	}
+
+	public static final class BubbleMetadata implements Parcelable {
+
+		private final PendingIntent intent;
+		private final PendingIntent deleteIntent;
+		private final Icon icon;
+		private final int desiredHeight;
+		private final int desiredHeightResId;
+		private final boolean autoExpandBubble;
+		private final boolean suppressNotification;
+		private final boolean suppressableBubble;
+		private final String shortcutId;
+
+		private BubbleMetadata(Builder builder) {
+			this.intent = builder.intent;
+			this.deleteIntent = builder.deleteIntent;
+			this.icon = builder.icon;
+			this.desiredHeight = builder.desiredHeight;
+			this.desiredHeightResId = builder.desiredHeightResId;
+			this.autoExpandBubble = builder.autoExpandBubble;
+			this.suppressNotification = builder.suppressNotification;
+			this.suppressableBubble = builder.suppressableBubble;
+			this.shortcutId = builder.shortcutId;
+		}
+
+		public PendingIntent getIntent() {
+			return intent;
+		}
+
+		public PendingIntent getDeleteIntent() {
+			return deleteIntent;
+		}
+
+		public Icon getIcon() {
+			return icon;
+		}
+
+		public int getDesiredHeight() {
+			return desiredHeight;
+		}
+
+		public int getDesiredHeightResId() {
+			return desiredHeightResId;
+		}
+
+		public boolean getAutoExpandBubble() {
+			return autoExpandBubble;
+		}
+
+		public boolean isBubbleSuppressable() {
+			return suppressableBubble;
+		}
+
+		public boolean isBubbleSuppressed() {
+			return suppressNotification;
+		}
+
+		public boolean isNotificationSuppressed() {
+			return suppressNotification;
+		}
+
+		public String getShortcutId() {
+			return shortcutId;
+		}
+
+		public int describeContents() {
+			return 0;
+		}
+
+		public static final class Builder {
+
+			private PendingIntent intent;
+			private PendingIntent deleteIntent;
+			private Icon icon;
+			private int desiredHeight;
+			private int desiredHeightResId;
+			private boolean autoExpandBubble;
+			private boolean suppressNotification;
+			private boolean suppressableBubble = true;
+			private String shortcutId;
+
+			public Builder() {
+			}
+
+			public Builder(PendingIntent intent, Icon icon) {
+				this.intent = intent;
+				this.icon = icon;
+			}
+
+			public Builder(String shortcutId) {
+				this.shortcutId = shortcutId;
+			}
+
+			public Builder setIntent(PendingIntent intent) {
+				this.intent = intent;
+				return this;
+			}
+
+			public Builder setDeleteIntent(PendingIntent deleteIntent) {
+				this.deleteIntent = deleteIntent;
+				return this;
+			}
+
+			public Builder setIcon(Icon icon) {
+				this.icon = icon;
+				return this;
+			}
+
+			public Builder setDesiredHeight(int desiredHeight) {
+				this.desiredHeight = desiredHeight;
+				return this;
+			}
+
+			public Builder setDesiredHeightResId(int desiredHeightResId) {
+				this.desiredHeightResId = desiredHeightResId;
+				return this;
+			}
+
+			public Builder setAutoExpandBubble(boolean autoExpandBubble) {
+				this.autoExpandBubble = autoExpandBubble;
+				return this;
+			}
+
+			public Builder setSuppressNotification(boolean suppressNotification) {
+				this.suppressNotification = suppressNotification;
+				return this;
+			}
+
+			public Builder setSuppressableBubble(boolean suppressableBubble) {
+				this.suppressableBubble = suppressableBubble;
+				return this;
+			}
+
+			public Builder setShortcutId(String shortcutId) {
+				this.shortcutId = shortcutId;
+				return this;
+			}
+
+			public BubbleMetadata build() {
+				return new BubbleMetadata(this);
+			}
+		}
 	}
 }
