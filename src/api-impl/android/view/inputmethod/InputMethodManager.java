@@ -15,16 +15,19 @@ import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
-/* Manager for ATL's soft keyboard. Today only the built-in
- * native keyboard is wired into showSoftInput, so
- * switching/picker/shortcut APIs answer with the values
- * that wiring makes true (no next method, no shortcuts,
- * picker has nothing to pick) and the method list contains
- * the built-in keyboard. Pluggable third-party IMEs (bind
- * lifecycle, subtype discovery from APK meta-data, picker
- * UI) are oncroc ticket 312, not faked here. Show/hide
- * state is
- * tracked process-wide (AOSP's manager is a singleton too)
+/* Manager for ATL's soft keyboard. Interim state: only the
+ * built-in native keyboard is wired into showSoftInput
+ * today, so switching/picker/shortcut APIs answer with the
+ * values that wiring makes true (no next method, no
+ * shortcuts, picker has nothing to pick) and the method
+ * list contains the built-in keyboard. The pluggable IME
+ * framework (oncroc ticket 312: bind lifecycle, subtype
+ * discovery from APK meta-data, IME window hosting, picker
+ * and switching UI) replaces this interim state, so users
+ * can install and pick any keyboard they want; nothing
+ * here fakes that support before it exists. Show/hide
+ * state is tracked process-wide (AOSP's manager is a
+ * singleton too)
  * with SHOW_FORCED / HIDE_IMPLICIT_ONLY semantics and
  * ResultReceiver result codes. Stylus handwriting is
  * reported unsupported throughout. State-pulling updates
