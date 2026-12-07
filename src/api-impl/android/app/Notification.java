@@ -34,6 +34,12 @@ public class Notification implements Parcelable {
 
 	public RemoteViews headsUpContentView;
 
+	public RemoteViews customContentView;
+
+	public RemoteViews customBigContentView;
+
+	public RemoteViews customHeadsUpContentView;
+
 	public long[] vibrate;
 
 	public int ledARGB;
@@ -145,6 +151,83 @@ public class Notification implements Parcelable {
 
 	public boolean isOngoing() {
 		return ongoing;
+	}
+
+	public int describeContents() {
+		return 0;
+	}
+
+	@Override
+	public Notification clone() {
+		Notification n = new Notification();
+		n.when = when;
+		n.audioStreamType = audioStreamType;
+		n.icon = icon;
+		n.deleteIntent = deleteIntent;
+		n.tickerText = tickerText;
+		n.iconLevel = iconLevel;
+		n.bigContentView = bigContentView;
+		n.contentView = contentView;
+		n.headsUpContentView = headsUpContentView;
+		n.customContentView = customContentView;
+		n.customBigContentView = customBigContentView;
+		n.customHeadsUpContentView = customHeadsUpContentView;
+		n.vibrate = vibrate != null ? vibrate.clone() : null;
+		n.ledARGB = ledARGB;
+		n.ledOnMS = ledOnMS;
+		n.ledOffMS = ledOffMS;
+		n.flags = flags;
+		n.defaults = defaults;
+		n.sound = sound;
+		n.audioAttributes = audioAttributes;
+		n.extras = extras != null ? new Bundle(extras) : null;
+		n.category = category;
+		n.number = number;
+		n.color = color;
+		n.contentIntent = contentIntent;
+		n.fullScreenIntent = fullScreenIntent;
+		n.largeIcon = largeIcon;
+		n.tickerView = tickerView;
+		n.text = text;
+		n.title = title;
+		n.actions = new ArrayList<Action>(actions);
+		n.intent = intent;
+		n.iconPath = iconPath;
+		n.ongoing = ongoing;
+		n.channelId = channelId;
+		n.style = style;
+		n.group = group;
+		n.priority = priority;
+		n.visibility = visibility;
+		n.groupAlertBehavior = groupAlertBehavior;
+		n.badgeIconType = badgeIconType;
+		n.shortcutId = shortcutId;
+		n.timeoutAfter = timeoutAfter;
+		n.showWhen = showWhen;
+		n.sortKey = sortKey;
+		n.contentInfo = contentInfo;
+		n.subText = subText;
+		n.settingsText = settingsText;
+		n.shortCriticalText = shortCriticalText;
+		n.hasSummarizedContent = hasSummarizedContent;
+		n.usesChronometer = usesChronometer;
+		n.chronometerCountDown = chronometerCountDown;
+		n.localOnly = localOnly;
+		n.colorized = colorized;
+		n.allowSystemGeneratedContextualActions = allowSystemGeneratedContextualActions;
+		n.requestPromotedOngoing = requestPromotedOngoing;
+		n.foregroundServiceBehavior = foregroundServiceBehavior;
+		n.locusId = locusId;
+		n.remoteInputHistory = remoteInputHistory != null ? remoteInputHistory.clone() : null;
+		n.progressMax = progressMax;
+		n.progress = progress;
+		n.progressIndeterminate = progressIndeterminate;
+		n.smallIcon = smallIcon;
+		n.largeIconIcon = largeIconIcon;
+		n.publicVersion = publicVersion;
+		n.persons = new ArrayList<Person>(persons);
+		n.contextualActions = new ArrayList<Action>(contextualActions);
+		return n;
 	}
 
 	public String getChannelId() {
@@ -416,6 +499,29 @@ public class Notification implements Parcelable {
 
 		public Builder setLocusId(android.content.LocusId locusId) {
 			notification.locusId = locusId;
+			return this;
+		}
+
+		public Builder setCustomContentView(RemoteViews customContentView) {
+			notification.customContentView = customContentView;
+			return this;
+		}
+
+		public Builder setCustomBigContentView(RemoteViews customBigContentView) {
+			notification.customBigContentView = customBigContentView;
+			return this;
+		}
+
+		public Builder setCustomHeadsUpContentView(RemoteViews customHeadsUpContentView) {
+			notification.customHeadsUpContentView = customHeadsUpContentView;
+			return this;
+		}
+
+		public Builder setFlag(int flag, boolean value) {
+			if (value)
+				notification.flags |= flag;
+			else
+				notification.flags &= ~flag;
 			return this;
 		}
 
