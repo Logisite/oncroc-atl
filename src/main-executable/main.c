@@ -335,6 +335,34 @@ static gboolean install_dbus_service_file(const char *package_name, const char *
 	return TRUE;
 }
 
+/* Shrink the requested Android display size to the monitor's
+ * work area. The 540x960 portrait default (and any explicit
+ * -w/-h) can exceed a small laptop/landscape screen, which
+ * left windows clipped off-screen with no way to reach the
+ * bottom rows. Clamping here keeps the Java Display size and
+ * the GTK window size in agreement (both read d->window_*). */
+static void clamp_window_to_workarea(struct jni_callback_data *d)
+{
+	GdkDisplay *display = gdk_display_get_default();
+	GdkMonitor *monitor = NULL;
+	GdkRectangle workarea;
+
+	if (!display)
+		return;
+	/* GTK4 removed gdk_display_get_default_monitor/workarea:
+	 * take the first monitor and its full geometry instead. */
+	if (g_list_model_get_n_items(gdk_display_get_monitors(display)) > 0)
+		monitor = g_list_model_get_item(gdk_display_get_monitors(display), 0);
+	if (!monitor)
+		return;
+	gdk_monitor_get_geometry(monitor, &workarea);
+	g_object_unref(monitor);
+	if (workarea.width > 0 && d->window_width > workarea.width)
+		d->window_width = workarea.width;
+	if (workarea.height > 0 && d->window_height > workarea.height)
+		d->window_height = workarea.height;
+}
+
 static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *hint, struct jni_callback_data *d)
 {
 	if (window) { // this is not the first launch, but a DBus request to open an URI in the running app
@@ -448,6 +476,8 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	JNIEnv *env = create_vm(api_impl_jar, apk_classpath, framework_res_apk, test_runner_jar, api_impl_natives_dir, app_lib_dir, d->sdk_int, d->extra_jvm_options);
 
 	free(app_lib_dir);
+
+	clamp_window_to_workarea(d);
 
 	jclass display_class = _CACHED_CLASS(Display);
 	_SET_STATIC_INT_FIELD(display_class, "window_width", d->window_width);
@@ -836,8 +866,12 @@ int main(int argc, char **argv)
 	struct jni_callback_data *callback_data = malloc(sizeof(struct jni_callback_data));
 	callback_data->apk_main_activity_class = NULL;
 	callback_data->apk_instrumentation_class = NULL;
-	callback_data->window_width = 960;
-	callback_data->window_height = 540;
+	/* Portrait phone shape by default: most Android apps are
+	 * portrait-first, and a landscape default squeezed their
+	 * layouts into overflowing wide buttons. Clamped to the
+	 * work area at open time (see clamp_window_to_workarea). */
+	callback_data->window_width = 540;
+	callback_data->window_height = 960;
 	callback_data->install = FALSE;
 	callback_data->install_internal = FALSE;
 	callback_data->prgname = argv[0];
