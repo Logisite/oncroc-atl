@@ -94,12 +94,21 @@ public class TextView extends View {
 				boolean allCaps = a.getBoolean(com.android.internal.R.styleable.TextView_textAllCaps, false);
 				setAllCaps(allCaps);
 			}
+
+			if (a.hasValue(com.android.internal.R.styleable.TextView_gravity)) {
+				gravity = a.getInt(com.android.internal.R.styleable.TextView_gravity, gravity);
+			}
 		} catch (java.lang.Exception e) {
 			System.out.println("exception while inflating TextView:");
 			e.printStackTrace();
 		}
 
 		a.recycle();
+		// Apply the (default or attribute) gravity to the native
+		// label; previously the Java field defaulted to CENTER
+		// but nothing ever told the widget, leaving every
+		// caption top-left aligned.
+		setGravity(gravity);
 		haveCustomMeasure = false;
 	}
 
@@ -289,6 +298,13 @@ public class TextView extends View {
 	public int getGravity() {
 		return gravity;
 	}
+
+	public void setGravity(int gravity) {
+		this.gravity = gravity;
+		native_setGravity(gravity);
+	}
+
+	public native final void native_setGravity(int gravity);
 
 	public int getCompoundPaddingTop() { return 0; }
 	public int getCompoundPaddingBottom() { return 0; }

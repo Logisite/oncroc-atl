@@ -48,6 +48,46 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setText(JNIEnv *env,
 		(*env)->ReleaseStringUTFChars(env, charseq, text);
 }
 
+JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setGravity(JNIEnv *env, jobject this, jint gravity)
+{
+	GtkLabel *label = box_get_label(env, _PTR(_GET_LONG_FIELD(this, "widget")));
+	int rel = gravity & 0x00800007;
+	int hg;
+	float xalign, yalign;
+	int vg;
+
+	/* Resolve START/END to LEFT/RIGHT (LTR layout direction). */
+	if (rel == 0x00800003)
+		hg = 3; /* LEFT */
+	else if (rel == 0x00800005)
+		hg = 5; /* RIGHT */
+	else
+		hg = gravity & 0x07;
+
+	switch (hg) {
+	case 3: /* LEFT */
+		xalign = 0.f;
+		break;
+	case 5: /* RIGHT */
+		xalign = 1.f;
+		break;
+	default: /* CENTER_HORIZONTAL, FILL_HORIZONTAL, unset */
+		xalign = 0.5f;
+		break;
+	}
+
+	vg = gravity & 0x70;
+	if (vg == 0x30) /* TOP */
+		yalign = 0.f;
+	else if (vg == 0x50) /* BOTTOM */
+		yalign = 1.f;
+	else /* CENTER_VERTICAL, unset */
+		yalign = 0.5f;
+
+	gtk_label_set_xalign(label, xalign);
+	gtk_label_set_yalign(label, yalign);
+}
+
 /* we kinda need per-widget css */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
