@@ -421,7 +421,15 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	}
 
 	char *app_data_dir_base = getenv("ANDROID_APP_DATA_DIR");
-	if (!app_data_dir_base) {
+	if (app_data_dir_base) {
+		/* oncroc fork semantics: ANDROID_APP_DATA_DIR is the
+		 * exact private data dir for this app (e.g.
+		 * ~/.local/share/oncroc/apps/<pkg>/data), used as-is
+		 * instead of appending "<apkname>_/". The launcher
+		 * owns the managed layout; upstream's apk-name-based
+		 * directories scatter app state outside it. */
+		app_data_dir = g_strdup(app_data_dir_base);
+	} else {
 		const char *user_data_dir = g_get_user_data_dir();
 		if (user_data_dir) {
 			app_data_dir_base = g_strdup_printf("%s/android_translation_layer", user_data_dir);
@@ -436,12 +444,12 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 			fprintf(stderr, "error: ANDROID_APP_DATA_DIR not set, and HOME is not set either so we can't construct the default path\n");
 			exit(1);
 		}
-	}
 
-	// TODO: we should possibly use the app id instead, but we don't currently have a way to get that soon enough
-	// arguably both the app id and the apk name might have an issue with duplicates, but if two apks use the same app id, chances are it's less of an issue than when two apks have the same name
-	// !IMPORTANT! Unity can't comprehend that a directory name could end in .apk, so we have to avoid that here by adding `_`
-	app_data_dir = g_strdup_printf("%s/%s_/", app_data_dir_base, apk_name);
+		// TODO: we should possibly use the app id instead, but we don't currently have a way to get that soon enough
+		// arguably both the app id and the apk name might have an issue with duplicates, but if two apks use the same app id, chances are it's less of an issue than when two apks have the same name
+		// !IMPORTANT! Unity can't comprehend that a directory name could end in .apk, so we have to avoid that here by adding `_`
+		app_data_dir = g_strdup_printf("%s/%s_/", app_data_dir_base, apk_name);
+	}
 
 	ret = mkdir(app_data_dir, DEFFILEMODE | S_IXUSR | S_IXGRP | S_IXOTH);
 	if (ret && errno != EEXIST) {
