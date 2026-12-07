@@ -184,10 +184,6 @@ public class SensorManager {
 		return null;
 	}
 
-	public SensorDirectChannel createDirectChannel(android.hardware.HardwareBuffer hardwareBuffer) {
-		return null;
-	}
-
 	public boolean registerListener(SensorEventListener listener, Sensor sensor,
 	                                int samplingPeriodUs) {
 		return registerListener(listener, sensor, samplingPeriodUs, 0, null);
