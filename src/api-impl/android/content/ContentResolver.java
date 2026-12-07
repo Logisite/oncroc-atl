@@ -1,6 +1,7 @@
 package android.content;
 
 import android.accounts.Account;
+import android.app.OncrocBridge;
 import android.atl.ATLLoadedApp;
 import android.content.res.AssetFileDescriptor;
 import android.database.ContentObserver;
@@ -19,6 +20,8 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class ContentResolver {
 	public static final String SCHEME_CONTENT = "content";
@@ -92,6 +95,9 @@ public class ContentResolver {
 	}
 
 	public Cursor query(Uri uri, String[] projection, Bundle queryArgs, CancellationSignal cancellationSignal) {
+		if (uri != null && "media".equals(uri.getAuthority()) && OncrocBridge.daemonMode()) {
+			return queryMedia(uri, projection);
+		}
 		if ("file".equals(uri.getScheme())) {
 			MatrixCursor cursor = new MatrixCursor(projection);
 			Object[] row = new Object[projection.length];
@@ -104,6 +110,9 @@ public class ContentResolver {
 	}
 
 	public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
+		if (uri != null && "media".equals(uri.getAuthority()) && OncrocBridge.daemonMode()) {
+			return queryMedia(uri, projection);
+		}
 		ContentProvider provider = ContentProvider.atl_get_content_provider(uri.getAuthority());
 		if (provider != null) {
 			return provider.query(uri, projection, selection, selectionArgs, sortOrder);
@@ -122,6 +131,76 @@ public class ContentResolver {
 
 	public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder, CancellationSignal cancellationSignal) {
 		return query(uri, projection, selection, selectionArgs, sortOrder);
+	}
+
+	/* MediaStore queries are answered by the oncrocd media
+	 * index: kind comes from the URI path
+	 * (/images/, /video/, /audio/), rows are the daemon's
+	 * indexed files under the mapped public folders.
+	 * Selection strings are not evaluated yet - the daemon
+	 * filters by kind/mime/search only. */
+	private Cursor queryMedia(Uri uri, String[] projection) {
+		String[] cols = projection != null ? projection
+			: new String[] {"_id", "_data", "_display_name", "mime_type", "_size",
+				"date_added", "date_modified", "duration", "width", "height", "title"};
+		MatrixCursor cursor = new MatrixCursor(cols);
+		try {
+			String path = uri.getPath() != null ? uri.getPath() : "";
+			String kind = path.contains("/images/") ? "images"
+				: path.contains("/video/") ? "video"
+				: path.contains("/audio/") ? "audio" : "files";
+			JSONObject req = new JSONObject();
+			req.put("type", "list_media");
+			req.put("package", OncrocBridge.packageName());
+			req.put("kind", kind);
+			req.put("limit", 500);
+			JSONArray items = OncrocBridge.callObject(req).optJSONArray("items");
+			if (items != null) {
+				for (int i = 0; i < items.length(); i++) {
+					JSONObject item = items.optJSONObject(i);
+					Object[] row = new Object[cols.length];
+					for (int c = 0; c < cols.length; c++)
+						row[c] = mediaColumnValue(item, cols[c]);
+					cursor.addRow(row);
+				}
+			}
+		} catch (Exception e) {
+			System.out.println("oncroc: media query failed: " + e);
+		}
+		return cursor;
+	}
+
+	private Object mediaColumnValue(JSONObject item, String column) {
+		switch (column) {
+		case "_id":
+			return item.optLong("id", 0);
+		case "_data":
+			return item.optString("path", null);
+		case "_display_name":
+			return item.optString("display_name", null);
+		case "mime_type":
+			return item.optString("mime_type", null);
+		case "_size":
+		case "size":
+			return item.optLong("size_bytes", 0);
+		case "date_added":
+			return item.optLong("date_added", 0);
+		case "date_modified":
+			return item.optLong("date_modified", 0);
+		case "duration":
+			return item.optLong("duration_ms", 0);
+		case "width":
+			return item.optLong("width", 0);
+		case "height":
+			return item.optLong("height", 0);
+		case "title": {
+			String name = item.optString("display_name", "");
+			int dot = name.lastIndexOf('.');
+			return dot > 0 ? name.substring(0, dot) : name;
+		}
+		default:
+			return null;
+		}
 	}
 
 	public int delete(Uri uri, String selection, String[] selectionArgs) {
