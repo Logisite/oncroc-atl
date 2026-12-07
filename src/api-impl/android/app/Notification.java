@@ -60,6 +60,7 @@ public class Notification implements Parcelable {
 	PendingIntent intent;
 	String iconPath;
 	boolean ongoing;
+	String channelId;
 	Style style;
 
 	public String toString() {
@@ -67,6 +68,14 @@ public class Notification implements Parcelable {
 	}
 
 	public String getGroup() { return null; }
+
+	public String getChannelId() {
+		return channelId;
+	}
+
+	public void setChannelId(String channelId) {
+		this.channelId = channelId;
+	}
 
 	public static class Builder {
 		private final Context mContext;
@@ -98,6 +107,11 @@ public class Notification implements Parcelable {
 
 		public Builder setOngoing(boolean ongoing) {
 			notification.ongoing = ongoing;
+			return this;
+		}
+
+		public Builder setChannelId(String channelId) {
+			notification.channelId = channelId;
 			return this;
 		}
 

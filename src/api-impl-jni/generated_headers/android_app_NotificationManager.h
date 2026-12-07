@@ -7,6 +7,18 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_app_NotificationManager_IMPORTANCE_NONE
+#define android_app_NotificationManager_IMPORTANCE_NONE 0L
+#undef android_app_NotificationManager_IMPORTANCE_MIN
+#define android_app_NotificationManager_IMPORTANCE_MIN 1L
+#undef android_app_NotificationManager_IMPORTANCE_LOW
+#define android_app_NotificationManager_IMPORTANCE_LOW 2L
+#undef android_app_NotificationManager_IMPORTANCE_DEFAULT
+#define android_app_NotificationManager_IMPORTANCE_DEFAULT 3L
+#undef android_app_NotificationManager_IMPORTANCE_HIGH
+#define android_app_NotificationManager_IMPORTANCE_HIGH 4L
+#undef android_app_NotificationManager_IMPORTANCE_MAX
+#define android_app_NotificationManager_IMPORTANCE_MAX 5L
 /*
  * Class:     android_app_NotificationManager
  * Method:    nativeInitBuilder
@@ -54,6 +66,14 @@ JNIEXPORT void JNICALL Java_android_app_NotificationManager_nativeCancel
  */
 JNIEXPORT void JNICALL Java_android_app_NotificationManager_nativeCancelMPRIS
   (JNIEnv *, jobject);
+
+/*
+ * Class:     android_app_NotificationManager
+ * Method:    nativeOncrocCall
+ * Signature: (Ljava/lang/String;[B)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_android_app_NotificationManager_nativeOncrocCall
+  (JNIEnv *, jclass, jstring, jbyteArray);
 
 #ifdef __cplusplus
 }
