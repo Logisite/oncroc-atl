@@ -492,6 +492,8 @@ public class Environment {
 	 * the user.
 	 */
 	public static String DIRECTORY_DOCUMENTS = "Documents";
+	public static String DIRECTORY_AUDIOBOOKS = "Audiobooks";
+	public static String DIRECTORY_RECORDINGS = "Recordings";
 
 	/**
 	 * Get a top-level public external storage directory for placing files of
@@ -630,6 +632,7 @@ public class Environment {
 	 *
 	 * @see #getStorageState(File)
 	 */
+	public static final String MEDIA_EJECTING = "ejecting";
 	public static final String MEDIA_MOUNTED = "mounted";
 
 	/**
@@ -843,4 +846,12 @@ public class Environment {
 	public static boolean isExternalStorageManager(File path) { return true; }
 
 	public static boolean isExternalStorageEmulated(File path) { return false; }
+
+	public static boolean isExternalStorageLegacy(File path) {
+		return false;
+	}
+
+	public static File getStorageDirectory() {
+		return getExternalStorageDirectory();
+	}
 }
