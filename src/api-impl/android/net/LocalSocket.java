@@ -25,6 +25,16 @@ public class LocalSocket {
 	private int soTimeout;
 	private InputStream inputStream;
 	private OutputStream outputStream;
+	// Descriptors staged by setFileDescriptorsForSend; the
+	// next non-empty write carries them via SCM_RIGHTS.
+	private FileDescriptor[] sendFds;
+	// Bytes taken off the wire by getAncillaryFileDescriptors
+	// (recvmsg) ahead of read(): ancillary data rides on the
+	// first bytes of a segment, so capturing it means those
+	// bytes must be replayed to the reader from here.
+	private byte[] pushback = new byte[0];
+	private int pushbackPos;
+	private int pushbackLen;
 
 	public LocalSocket() {
 		this.type = SOCKET_STREAM;
@@ -165,14 +175,37 @@ public class LocalSocket {
 	}
 
 	public FileDescriptor[] getAncillaryFileDescriptors() throws IOException {
-		// No ancillary data is captured yet;
-		// AOSP also returns null when none is pending.
+		if (fd < 0)
+			throw new SocketException("Socket closed");
+		byte[] buf = new byte[8192];
+		int[] count = new int[1];
+		FileDescriptor[] fds = nativeRecvAncillary(fd, soTimeout, buf, count);
+		if (count[0] > 0) {
+			// Replay these bytes to read() before anything
+			// still in the kernel, preserving stream order.
+			int remaining = pushbackLen - pushbackPos;
+			byte[] merged = new byte[remaining + count[0]];
+			System.arraycopy(pushback, pushbackPos, merged, 0, remaining);
+			System.arraycopy(buf, 0, merged, remaining, count[0]);
+			pushback = merged;
+			pushbackPos = 0;
+			pushbackLen = merged.length;
+		}
+		if (fds != null && fds.length > 0)
+			return fds;
 		return null;
 	}
 
 	public void setFileDescriptorsForSend(FileDescriptor[] fds) throws IOException {
-		if (fds != null && fds.length > 0)
-			throw new SocketException("ancillary fd passing not supported yet");
+		if (closed)
+			throw new SocketException("Socket closed");
+		if (fds == null || fds.length == 0) {
+			sendFds = null;
+			return;
+		}
+		if (fds.length > 253)
+			throw new SocketException("too many ancillary file descriptors: " + fds.length);
+		sendFds = fds.clone();
 	}
 
 	public Credentials getPeerCredentials() throws IOException {
@@ -239,6 +272,12 @@ public class LocalSocket {
 
 		@Override
 		public int read(byte[] b, int off, int len) throws IOException {
+			if (pushbackPos < pushbackLen) {
+				int n = Math.min(len, pushbackLen - pushbackPos);
+				System.arraycopy(pushback, pushbackPos, b, off, n);
+				pushbackPos += n;
+				return n;
+			}
 			if (fd < 0)
 				throw new SocketException("Socket closed");
 			int n = nativeRead(fd, b, off, len);
@@ -249,7 +288,8 @@ public class LocalSocket {
 
 		@Override
 		public int available() throws IOException {
-			return fd >= 0 ? nativeAvailable(fd) : 0;
+			int buffered = pushbackLen - pushbackPos;
+			return buffered + (fd >= 0 ? nativeAvailable(fd) : 0);
 		}
 
 		@Override
@@ -270,10 +310,17 @@ public class LocalSocket {
 				throw new SocketException("Socket closed");
 			int done = 0;
 			while (done < len) {
-				int n = nativeWrite(fd, b, off + done, len - done);
-				if (n < 0)
-					throw new SocketException("Write failed");
-				if (n == 0)
+				int n;
+				if (sendFds != null) {
+					// Descriptors ride on this first chunk
+					// only; later chunks are plain writes.
+					FileDescriptor[] carried = sendFds;
+					sendFds = null;
+					n = nativeWriteWithFds(fd, b, off + done, len - done, carried);
+				} else {
+					n = nativeWrite(fd, b, off + done, len - done);
+				}
+				if (n <= 0)
 					throw new SocketException("Write failed");
 				done += n;
 			}
@@ -315,4 +362,8 @@ public class LocalSocket {
 	private native int[] nativePeerCredentials(int fd);
 
 	private native FileDescriptor nativeGetFileDescriptor(int fd);
+
+	private native int nativeWriteWithFds(int fd, byte[] buf, int off, int len, FileDescriptor[] fds);
+
+	private native FileDescriptor[] nativeRecvAncillary(int fd, int timeoutMs, byte[] buf, int[] countOut);
 }

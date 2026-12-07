@@ -1,3 +1,4 @@
+#define _GNU_SOURCE 1
 #include <errno.h>
 #include <stdint.h>
 #include <fcntl.h>
@@ -282,7 +283,20 @@ JNIEXPORT jintArray JNICALL Java_android_net_LocalSocket_nativePeerCredentials(J
 	return result;
 }
 
-JNIEXPORT jobject JNICALL Java_android_net_LocalSocket_nativeGetFileDescriptor(JNIEnv *env, jobject this, jint fd)
+static jfieldID fd_field(JNIEnv *env, jclass cls)
+{
+	jfieldID field = (*env)->GetFieldID(env, cls, "descriptor", "I");
+
+	if (!field) {
+		(*env)->ExceptionClear(env);
+		field = (*env)->GetFieldID(env, cls, "fd", "I");
+		if (!field)
+			(*env)->ExceptionClear(env);
+	}
+	return field;
+}
+
+static jobject make_fd_object(JNIEnv *env, int raw_fd)
 {
 	jclass cls = (*env)->FindClass(env, "java/io/FileDescriptor");
 	jobject obj;
@@ -296,15 +310,181 @@ JNIEXPORT jobject JNICALL Java_android_net_LocalSocket_nativeGetFileDescriptor(J
 	obj = (*env)->NewObject(env, cls, ctor);
 	if (!obj)
 		return NULL;
-	field = (*env)->GetFieldID(env, cls, "descriptor", "I");
-	if (!field) {
-		(*env)->ExceptionClear(env);
-		field = (*env)->GetFieldID(env, cls, "fd", "I");
-		if (!field) {
-			(*env)->ExceptionClear(env);
-			return obj;
+	field = fd_field(env, cls);
+	if (!field)
+		return obj;
+	(*env)->SetIntField(env, obj, field, raw_fd);
+	return obj;
+}
+
+static int raw_fd_of(JNIEnv *env, jobject fd_obj)
+{
+	jclass cls = (*env)->GetObjectClass(env, fd_obj);
+	jfieldID field;
+
+	if (!cls)
+		return -1;
+	field = fd_field(env, cls);
+	if (!field)
+		return -1;
+	return (*env)->GetIntField(env, fd_obj, field);
+}
+
+JNIEXPORT jobject JNICALL Java_android_net_LocalSocket_nativeGetFileDescriptor(JNIEnv *env, jobject this, jint fd)
+{
+	return make_fd_object(env, fd);
+}
+
+#define ANCILLARY_MAX_FDS 253
+
+/* Send one chunk with SCM_RIGHTS attached. The Java layer
+ * stages descriptors with setFileDescriptorsForSend and the
+ * next non-empty write carries them, exactly like AOSP. */
+JNIEXPORT jint JNICALL Java_android_net_LocalSocket_nativeWriteWithFds(JNIEnv *env, jobject this,
+	jint fd, jbyteArray buf_jb, jint off, jint len, jobjectArray fds_ja)
+{
+	jsize nfds = fds_ja ? (*env)->GetArrayLength(env, fds_ja) : 0;
+	unsigned char *tmp = malloc(len ? len : 1);
+	int *raw_fds = malloc(sizeof(int) * (nfds ? nfds : 1));
+	char *control = malloc(CMSG_SPACE(sizeof(int) * (nfds ? nfds : 1)));
+	struct iovec iov;
+	struct msghdr msg;
+	struct cmsghdr *cmsg;
+	ssize_t n;
+	jsize i;
+
+	if (!tmp || !raw_fds || !control || nfds < 1 || nfds > ANCILLARY_MAX_FDS) {
+		free(tmp);
+		free(raw_fds);
+		free(control);
+		return -1;
+	}
+	for (i = 0; i < nfds; i++) {
+		jobject fd_obj = (*env)->GetObjectArrayElement(env, fds_ja, i);
+		raw_fds[i] = fd_obj ? raw_fd_of(env, fd_obj) : -1;
+		if (raw_fds[i] < 0) {
+			free(tmp);
+			free(raw_fds);
+			free(control);
+			return -1;
 		}
 	}
-	(*env)->SetIntField(env, obj, field, fd);
-	return obj;
+	(*env)->GetByteArrayRegion(env, buf_jb, off, len, tmp);
+	iov.iov_base = tmp;
+	iov.iov_len = (size_t)len;
+	memset(&msg, 0, sizeof(msg));
+	msg.msg_iov = &iov;
+	msg.msg_iovlen = 1;
+	msg.msg_control = control;
+	msg.msg_controllen = CMSG_SPACE(sizeof(int) * (size_t)nfds);
+	cmsg = CMSG_FIRSTHDR(&msg);
+	cmsg->cmsg_level = SOL_SOCKET;
+	cmsg->cmsg_type = SCM_RIGHTS;
+	cmsg->cmsg_len = CMSG_LEN(sizeof(int) * (size_t)nfds);
+	memcpy(CMSG_DATA(cmsg), raw_fds, sizeof(int) * (size_t)nfds);
+	do {
+		n = sendmsg(fd, &msg, 0);
+	} while (n < 0 && errno == EINTR);
+	free(tmp);
+	free(raw_fds);
+	free(control);
+	return (jint)n;
+}
+
+/* Poll until readable (or timeout), then recvmsg one segment:
+ * data lands in buf_jb (countOut[0] = byte count, -1 on
+ * timeout/EOF/error) and any SCM_RIGHTS descriptors come
+ * back as FileDescriptor objects. The Java layer keeps the
+ * buffered bytes as pushback so a following read() still
+ * sees the same stream. */
+JNIEXPORT jobjectArray JNICALL Java_android_net_LocalSocket_nativeRecvAncillary(JNIEnv *env, jobject this,
+	jint fd, jint timeout_ms, jbyteArray buf_jb, jintArray count_out)
+{
+	struct pollfd pfd;
+	unsigned char *tmp = NULL;
+	char *control = malloc(CMSG_SPACE(sizeof(int) * ANCILLARY_MAX_FDS));
+	int *received = malloc(sizeof(int) * ANCILLARY_MAX_FDS);
+	struct iovec iov;
+	struct msghdr msg;
+	struct cmsghdr *cmsg;
+	jsize cap = buf_jb ? (*env)->GetArrayLength(env, buf_jb) : 0;
+	ssize_t n;
+	int rc;
+	int count = -1;
+	int nreceived = 0;
+	jobjectArray result = NULL;
+
+	if (!control || !received || fd < 0 || cap < 1)
+		goto out;
+	tmp = malloc((size_t)cap);
+	if (!tmp)
+		goto out;
+	pfd.fd = fd;
+	pfd.events = POLLIN;
+	pfd.revents = 0;
+	/* A zero SO timeout means block forever (poll wants -1). */
+	do {
+		rc = poll(&pfd, 1, timeout_ms <= 0 ? -1 : timeout_ms);
+	} while (rc < 0 && errno == EINTR);
+	if (rc <= 0 || !(pfd.revents & (POLLIN | POLLHUP)))
+		goto out;
+	iov.iov_base = tmp;
+	iov.iov_len = (size_t)cap;
+	memset(&msg, 0, sizeof(msg));
+	msg.msg_iov = &iov;
+	msg.msg_iovlen = 1;
+	msg.msg_control = control;
+	msg.msg_controllen = CMSG_SPACE(sizeof(int) * ANCILLARY_MAX_FDS);
+	do {
+		n = recvmsg(fd, &msg, MSG_CMSG_CLOEXEC);
+	} while (n < 0 && errno == EINTR);
+	if (n <= 0)
+		goto out;
+	count = (int)n;
+	(*env)->SetByteArrayRegion(env, buf_jb, 0, (jsize)n, tmp);
+	for (cmsg = CMSG_FIRSTHDR(&msg); cmsg; cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+		if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SCM_RIGHTS) {
+			size_t nfds = (cmsg->cmsg_len - CMSG_LEN(0)) / sizeof(int);
+			size_t i;
+
+			for (i = 0; i < nfds && nreceived < ANCILLARY_MAX_FDS; i++)
+				received[nreceived++] = ((int *)CMSG_DATA(cmsg))[i];
+			/* Anything past our table cannot happen (senders
+			 * are capped at the same 253), but never leak a
+			 * descriptor the kernel handed us. */
+			for (; i < nfds; i++)
+				close(((int *)CMSG_DATA(cmsg))[i]);
+		}
+	}
+	if (nreceived > 0) {
+		jclass fd_cls = (*env)->FindClass(env, "java/io/FileDescriptor");
+
+		result = (*env)->NewObjectArray(env, nreceived, fd_cls, NULL);
+		if (result) {
+			int i;
+
+			for (i = 0; i < nreceived; i++) {
+				jobject fd_obj = make_fd_object(env, received[i]);
+
+				if (fd_obj)
+					(*env)->SetObjectArrayElement(env, result, i, fd_obj);
+			}
+		} else {
+			int i;
+
+			for (i = 0; i < nreceived; i++)
+				close(received[i]);
+		}
+	}
+
+out:
+	if (count_out) {
+		jint value = (jint)count;
+
+		(*env)->SetIntArrayRegion(env, count_out, 0, 1, &value);
+	}
+	free(tmp);
+	free(control);
+	free(received);
+	return result;
 }
