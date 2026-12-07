@@ -32,7 +32,6 @@ public abstract class AbsSeekBar extends ProgressBar {
 	private boolean splitTrack;
 	private int thumbOffset;
 	private int keyProgressIncrement = 1;
-	private int min;
 
 	public AbsSeekBar(Context context) {
 		super(context);
@@ -145,7 +144,7 @@ public abstract class AbsSeekBar extends ProgressBar {
 	}
 
 	public void setMin(int min) {
-		this.min = min;
+		super.setMin(min);
 	}
 
 	@Override
