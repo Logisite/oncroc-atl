@@ -17,6 +17,8 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <string.h>
+#include <zlib.h>
 #include <libgen.h>
 #include <locale.h>
 #include <stdio.h>
@@ -341,6 +343,305 @@ static gboolean install_dbus_service_file(const char *package_name, const char *
  * left windows clipped off-screen with no way to reach the
  * bottom rows. Clamping here keeps the Java Display size and
  * the GTK window size in agreement (both read d->window_*). */
+static uint16_t atl_rd16(const unsigned char *p)
+{
+	return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
+static uint32_t atl_rd32(const unsigned char *p)
+{
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+/* Read the package name from an APK's binary AndroidManifest.xml
+ * before any VM exists, so the default app-data directory can be
+ * named by app id instead of APK filename. Returns a malloc'd
+ * package name, or NULL (caller falls back to the APK filename).
+ * Bounds-checked throughout: a hostile APK must not crash the
+ * launcher before the app even starts. */
+static char *apk_package_name(const char *path)
+{
+	FILE *f = fopen(path, "rb");
+	unsigned char *tail = NULL, *comp = NULL, *manifest = NULL;
+	char **pool = NULL;
+	char *result = NULL;
+	size_t size, tail_len, count, pool_count = 0, manifest_len = 0, i;
+	uint32_t cd_offset, entry_comp_size = 0, entry_local_offset = 0;
+	uint16_t entry_method = 0;
+	int have_manifest = 0;
+	long eocd = -1;
+
+	if (!f)
+		return NULL;
+	if (fseek(f, 0, SEEK_END) != 0 || ftell(f) < 22)
+		goto out;
+	size = (size_t)ftell(f);
+	tail_len = size < 65557 ? size : 65557;
+	tail = malloc(tail_len);
+	if (!tail || fseek(f, (long)(size - tail_len), SEEK_SET) != 0 ||
+	    fread(tail, 1, tail_len, f) != tail_len)
+		goto out;
+	for (long pos = (long)tail_len - 22; pos >= 0; pos--) {
+		if (tail[pos] == 0x50 && tail[pos + 1] == 0x4b && tail[pos + 2] == 0x05 && tail[pos + 3] == 0x06) {
+			eocd = pos;
+			break;
+		}
+	}
+	if (eocd < 0)
+		goto out;
+	count = atl_rd16(tail + eocd + 10);
+	cd_offset = atl_rd32(tail + eocd + 16);
+	free(tail);
+	tail = NULL;
+	if (fseek(f, (long)cd_offset, SEEK_SET) != 0)
+		goto out;
+	for (i = 0; i < count; i++) {
+		unsigned char hdr[46];
+		char *name;
+		size_t name_len, extra_len, comment_len;
+		uint16_t method;
+		uint32_t comp_size, local_offset;
+
+		if (fread(hdr, 1, sizeof(hdr), f) != sizeof(hdr) ||
+		    hdr[0] != 0x50 || hdr[1] != 0x4b || hdr[2] != 0x01 || hdr[3] != 0x02)
+			goto out;
+		method = atl_rd16(hdr + 10);
+		comp_size = atl_rd32(hdr + 20);
+		name_len = atl_rd16(hdr + 28);
+		extra_len = atl_rd16(hdr + 30);
+		comment_len = atl_rd16(hdr + 32);
+		local_offset = atl_rd32(hdr + 42);
+		name = malloc(name_len + 1);
+		if (!name || fread(name, 1, name_len, f) != name_len) {
+			free(name);
+			goto out;
+		}
+		name[name_len] = '\0';
+		if (fseek(f, (long)(extra_len + comment_len), SEEK_CUR) != 0) {
+			free(name);
+			goto out;
+		}
+		if (strcmp(name, "AndroidManifest.xml") == 0) {
+			entry_method = method;
+			entry_comp_size = comp_size;
+			entry_local_offset = local_offset;
+			have_manifest = 1;
+			free(name);
+			break;
+		}
+		free(name);
+	}
+	if (!have_manifest || fseek(f, (long)entry_local_offset, SEEK_SET) != 0)
+		goto out;
+	{
+		unsigned char lh[30];
+		size_t nl, el;
+
+		if (fread(lh, 1, sizeof(lh), f) != sizeof(lh) ||
+		    lh[0] != 0x50 || lh[1] != 0x4b || lh[2] != 0x03 || lh[3] != 0x04)
+			goto out;
+		nl = atl_rd16(lh + 26);
+		el = atl_rd16(lh + 28);
+		if (fseek(f, (long)(nl + el), SEEK_CUR) != 0)
+			goto out;
+	}
+	comp = malloc(entry_comp_size ? entry_comp_size : 1);
+	if (!comp || fread(comp, 1, entry_comp_size, f) != entry_comp_size)
+		goto out;
+	if (entry_method == 0) {
+		manifest = comp;
+		comp = NULL;
+		manifest_len = entry_comp_size;
+	} else if (entry_method == 8) {
+		z_stream zs;
+		unsigned char chunk[65536];
+		size_t out_cap = 1 << 16, out_len = 0;
+		int zret;
+
+		memset(&zs, 0, sizeof(zs));
+		manifest = malloc(out_cap);
+		if (!manifest)
+			goto out;
+		zs.next_in = comp;
+		zs.avail_in = entry_comp_size;
+		if (inflateInit2(&zs, -15) != Z_OK)
+			goto out;
+		do {
+			zs.next_out = chunk;
+			zs.avail_out = sizeof(chunk);
+			zret = inflate(&zs, 0);
+			if (zs.avail_out != sizeof(chunk)) {
+				size_t have = sizeof(chunk) - zs.avail_out;
+
+				if (out_len + have > (16u << 20)) {
+					inflateEnd(&zs);
+					goto out;
+				}
+				if (out_len + have > out_cap) {
+					unsigned char *grown;
+
+					while (out_len + have > out_cap)
+						out_cap *= 2;
+					grown = realloc(manifest, out_cap);
+					if (!grown) {
+						inflateEnd(&zs);
+						goto out;
+					}
+					manifest = grown;
+				}
+				memcpy(manifest + out_len, chunk, have);
+				out_len += have;
+			}
+		} while (zret == Z_OK);
+		inflateEnd(&zs);
+		if (zret != Z_STREAM_END)
+			goto out;
+		manifest_len = out_len;
+	} else {
+		goto out;
+	}
+
+	/* Binary XML: string pool first, then the manifest element. */
+	{
+		size_t off = 8;
+
+		while (off + 8 <= manifest_len && !result) {
+			uint16_t ctype = atl_rd16(manifest + off);
+			uint32_t csize = atl_rd32(manifest + off + 4);
+
+			if (csize < 8 || off + csize > manifest_len)
+				break;
+			if (ctype == 0x0001 && !pool) {
+				uint32_t scount = atl_rd32(manifest + off + 8);
+				uint32_t flags = atl_rd32(manifest + off + 16);
+				uint32_t sstart = atl_rd32(manifest + off + 20);
+				uint16_t hsize = atl_rd16(manifest + off + 2);
+				int utf8 = (flags & 0x100) != 0;
+
+				if (scount > 100000)
+					break;
+				pool_count = scount;
+				pool = calloc(pool_count ? pool_count : 1, sizeof(char *));
+				if (!pool)
+					break;
+				for (i = 0; i < pool_count; i++) {
+					size_t spos, p;
+					uint32_t rel;
+
+					if (off + hsize + 4 * i + 4 > manifest_len)
+						break;
+					rel = atl_rd32(manifest + off + hsize + 4 * i);
+					spos = off + sstart + rel;
+					if (spos >= manifest_len)
+						continue;
+					p = spos;
+					if (utf8) {
+						uint32_t v1, v2;
+						unsigned char b0;
+
+						if (p >= manifest_len)
+							continue;
+						b0 = manifest[p++];
+						if (b0 & 0x80) {
+							if (p >= manifest_len)
+								continue;
+							v1 = ((b0 & 0x7f) << 8) | manifest[p++];
+						} else {
+							v1 = b0;
+						}
+						(void)v1;
+						if (p >= manifest_len)
+							continue;
+						b0 = manifest[p++];
+						if (b0 & 0x80) {
+							if (p >= manifest_len)
+								continue;
+							v2 = ((b0 & 0x7f) << 8) | manifest[p++];
+						} else {
+							v2 = b0;
+						}
+						if (p + v2 > manifest_len)
+							continue;
+						pool[i] = g_strndup((const char *)manifest + p, v2);
+					} else {
+						uint32_t units;
+						uint16_t first;
+
+						if (p + 2 > manifest_len)
+							continue;
+						first = atl_rd16(manifest + p);
+						p += 2;
+						if (first & 0x8000) {
+							if (p + 2 > manifest_len)
+								continue;
+							units = ((first & 0x7f) << 16) | atl_rd16(manifest + p);
+							p += 2;
+						} else {
+							units = first;
+						}
+						if (p + 2 * (size_t)units > manifest_len)
+							continue;
+						pool[i] = g_utf16_to_utf8((const gunichar2 *)(manifest + p), (long)units, NULL, NULL, NULL);
+					}
+				}
+			} else if (ctype == 0x0102 && pool) {
+				uint32_t name_idx = atl_rd32(manifest + off + 20);
+
+				if (name_idx < pool_count && pool[name_idx] &&
+				    strcmp(pool[name_idx], "manifest") == 0) {
+					uint16_t attr_start = atl_rd16(manifest + off + 24);
+					uint16_t attr_size = atl_rd16(manifest + off + 26);
+					uint16_t attr_count = atl_rd16(manifest + off + 28);
+					size_t abase = off + 16 + attr_start;
+					uint16_t a;
+
+					for (a = 0; a < attr_count && !result; a++) {
+						size_t ap = abase + (size_t)a * (attr_size ? attr_size : 20);
+						uint32_t aname_idx, raw;
+
+						if (ap + 20 > manifest_len)
+							break;
+						aname_idx = atl_rd32(manifest + ap + 4);
+						if (aname_idx >= pool_count || !pool[aname_idx] ||
+						    strcmp(pool[aname_idx], "package") != 0)
+							continue;
+						raw = atl_rd32(manifest + ap + 8);
+						if (raw != 0xFFFFFFFFu && raw < pool_count && pool[raw]) {
+							result = g_strdup(pool[raw]);
+						} else if (manifest[ap + 15] == 3) {
+							uint32_t data = atl_rd32(manifest + ap + 16);
+
+							if (data < pool_count && pool[data])
+								result = g_strdup(pool[data]);
+						}
+					}
+				}
+			}
+			off += csize;
+		}
+	}
+
+	/* The name becomes one directory component: reject anything
+	 * that could escape the base directory. */
+	if (result && (strchr(result, '/') || strstr(result, ".."))) {
+		g_free(result);
+		result = NULL;
+	}
+
+out:
+	if (f)
+		fclose(f);
+	free(tail);
+	free(comp);
+	free(manifest);
+	if (pool) {
+		for (i = 0; i < pool_count; i++)
+			free(pool[i]);
+		free(pool);
+	}
+	return result;
+}
+
 static void clamp_window_to_workarea(struct jni_callback_data *d)
 {
 	GdkDisplay *display = gdk_display_get_default();
@@ -445,10 +746,18 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 			exit(1);
 		}
 
-		// TODO: we should possibly use the app id instead, but we don't currently have a way to get that soon enough
-		// arguably both the app id and the apk name might have an issue with duplicates, but if two apks use the same app id, chances are it's less of an issue than when two apks have the same name
-		// !IMPORTANT! Unity can't comprehend that a directory name could end in .apk, so we have to avoid that here by adding `_`
-		app_data_dir = g_strdup_printf("%s/%s_/", app_data_dir_base, apk_name);
+		/* Name by package (app id) when the manifest can be
+		 * read before VM creation; APK filename only as
+		 * fallback for unreadable/hostile APKs. Oncroc's
+		 * launcher always sets the exact ANDROID_APP_DATA_DIR
+		 * above, so this branch is standalone mode. The
+		 * trailing underscore avoids directory names ending
+		 * in .apk (Unity mishandles those). */
+		char *early_package = apk_package_name(apk_classpath);
+
+		app_data_dir = g_strdup_printf("%s/%s_/", app_data_dir_base,
+					       early_package ? early_package : apk_name);
+		g_free(early_package);
 	}
 
 	ret = mkdir(app_data_dir, DEFFILEMODE | S_IXUSR | S_IXGRP | S_IXOTH);
