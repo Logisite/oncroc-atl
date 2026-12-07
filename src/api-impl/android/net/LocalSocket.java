@@ -165,7 +165,7 @@ public class LocalSocket {
 	}
 
 	public FileDescriptor[] getAncillaryFileDescriptors() throws IOException {
-		// No ancillary data is captured (ticket 12 remainder);
+		// No ancillary data is captured yet;
 		// AOSP also returns null when none is pending.
 		return null;
 	}
