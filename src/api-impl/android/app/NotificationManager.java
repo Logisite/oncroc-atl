@@ -116,23 +116,26 @@ public class NotificationManager {
 		}
 
 		if (OncrocNotificationClient.daemonMode()) {
+			java.util.List<Notification.Action> actionList = notification.actions == null
+				? java.util.Collections.<Notification.Action>emptyList()
+				: java.util.Arrays.asList(notification.actions);
 			String result = OncrocNotificationClient.post(id, tag, notification.channelId,
 				notification.title, notification.text, notification.ongoing,
-				notification.actions);
+				actionList);
 			System.out.println("oncroc: notify id=" + id + " result=" + result);
 			return;
 		}
 
 		System.out.println("notify(" + tag + ", " + id + ", " + notification + ") called");
 		long builder = nativeInitBuilder();
-		for (Notification.Action action : notification.actions) {
+		for (Notification.Action action : notification.actions == null ? new Notification.Action[0] : notification.actions) {
 			int intentType = -1;
 			Intent intent = null;
-			if (action.intent != null) {
-				intentType = action.intent.type;
-				intent = action.intent.intent;
+			if (action.actionIntent != null) {
+				intentType = action.actionIntent.type;
+				intent = action.actionIntent.intent;
 			}
-			nativeAddAction(builder, action.title, intentType, intent);
+			nativeAddAction(builder, String.valueOf(action.title), intentType, intent);
 		}
 		int intentType = -1;
 		Intent intent = null;
@@ -507,7 +510,9 @@ public class NotificationManager {
 				for (int a = 0; a < actions.length(); a++) {
 					Notification.Action action = new Notification.Action();
 					action.title = actions.optString(a, null);
-					notification.actions.add(action);
+					int len = notification.actions == null ? 0 : notification.actions.length;
+					notification.actions = java.util.Arrays.copyOf(notification.actions, len + 1);
+					notification.actions[len] = action;
 				}
 			}
 			String tag = item.has("tag") && !item.isNull("tag")
