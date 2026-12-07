@@ -143,6 +143,10 @@ public class Notification implements Parcelable {
 
 	public String getGroup() { return group; }
 
+	public boolean isOngoing() {
+		return ongoing;
+	}
+
 	public String getChannelId() {
 		return channelId;
 	}
