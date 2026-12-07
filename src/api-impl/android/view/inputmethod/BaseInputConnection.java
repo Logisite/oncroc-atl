@@ -27,8 +27,6 @@ import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
 
-class Editable {}
-
 class ComposingText {
 }
 
@@ -73,8 +71,8 @@ public class BaseInputConnection implements InputConnection {
 	 * subclasses that are real text editors should override this and
 	 * supply their own.
 	 */
-	public Editable getEditable() {
-		return new Editable();
+	public android.text.Editable getEditable() {
+		return new android.text.SpannableStringBuilder("");
 	}
 
 	/**

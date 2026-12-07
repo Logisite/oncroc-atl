@@ -8,8 +8,13 @@ import android.text.SpannableStringBuilder;
 import android.util.AttributeSet;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 
 public class EditText extends TextView {
+
+	private int inputType = android.text.InputType.TYPE_CLASS_TEXT;
+
 	public EditText(Context context) {
 		super(context);
 	}
@@ -45,6 +50,41 @@ public class EditText extends TextView {
 
 	public Editable getEditableText() {
 		return new SpannableStringBuilder(native_getText(widget));
+	}
+
+	@Override
+	public void setInputType(int type) {
+		inputType = type;
+	}
+
+	@Override
+	public int getInputType() {
+		return inputType;
+	}
+
+	@Override
+	public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+		if (outAttrs != null) {
+			outAttrs.inputType = inputType;
+			outAttrs.packageName = getContext().getPackageName();
+			outAttrs.fieldId = getId();
+			outAttrs.hintText = native_getHint(widget);
+			String text = native_getText(widget);
+			outAttrs.setInitialSurroundingText(text);
+			outAttrs.initialSelStart = native_getSelectionStart(widget);
+			outAttrs.initialSelEnd = native_getSelectionEnd(widget);
+			outAttrs.initialCapsMode = getCursorCapsMode(inputType);
+			outAttrs.imeOptions = getImeOptions();
+		}
+		return new EditableInputConnection(this, true);
+	}
+
+	private int getCursorCapsMode(int reqModes) {
+		String text = native_getText(widget);
+		int cursor = native_getSelectionEnd(widget);
+		if (text == null || cursor < 0)
+			return 0;
+		return TextUtils.getCapsMode(text, Math.min(cursor, text.length()), reqModes);
 	}
 
 	@Override
