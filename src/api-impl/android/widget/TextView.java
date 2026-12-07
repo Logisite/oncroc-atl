@@ -40,6 +40,22 @@ public class TextView extends View {
 	private int break_strategy = 0 /*BREAK_STRATEGY_SIMPLE*/;
 	private int hyphenation_frequency = 0 /*HYPHENATION_FREQUENCY_NONE*/;
 	private int gravity = Gravity.CENTER;
+
+	private Typeface typeface;
+	private boolean allCaps;
+	private TextUtils.TruncateAt ellipsize;
+	private int autoLinkMask;
+	private boolean linksClickable = true;
+	private TransformationMethod transformationMethod;
+	private int compoundDrawablePadding;
+	private int paddingLeft;
+	private int paddingTop;
+	private int paddingRight;
+	private int paddingBottom;
+	protected boolean freezesText;
+	private boolean textIsSelectable;
+	protected int selectionStart;
+	protected int selectionEnd;
 	private OnEditorActionListener onEditorActionListener;
 	private ArrayList<TextWatcher> textChangeListeners;
 
@@ -195,6 +211,7 @@ public class TextView extends View {
 		}
 	}
 	public void setTypeface(Typeface tf, int style) {
+		this.typeface = tf;
 		String[] classesToRemove = {"ATL-font-bold", "ATL-font-italic"};
 		native_removeClasses(widget, classesToRemove);
 
@@ -213,9 +230,9 @@ public class TextView extends View {
 				break;
 		}
 	}
-	public void setTypeface(Typeface tf) {}
+	public void setTypeface(Typeface tf) { this.typeface = tf; }
 	public void setLineSpacing(float add, float mult) {}
-	public final void setLinksClickable(boolean whether) {}
+	public final void setLinksClickable(boolean whether) { this.linksClickable = whether; }
 
 	public void setInputType(int type) {}
 	public void setFilters(InputFilter[] filters) {}
@@ -263,7 +280,7 @@ public class TextView extends View {
 	}
 
 	public TransformationMethod getTransformationMethod() {
-		return null;
+		return transformationMethod;
 	}
 
 	public void setHintTextColor(ColorStateList colorStateList) {}
@@ -275,14 +292,14 @@ public class TextView extends View {
 	public void setSelection(int i, int j) {}
 
 	public int getSelectionStart() {
-		return 0;
+		return selectionStart;
 	}
 
 	public int getSelectionEnd() {
-		return 0;
+		return selectionEnd;
 	}
 
-	public void setEllipsize(TextUtils.TruncateAt truncateAt) {}
+	public void setEllipsize(TextUtils.TruncateAt truncateAt) { this.ellipsize = truncateAt; }
 
 	public void setTextAppearance(Context context, int appearance) {}
 
@@ -291,9 +308,11 @@ public class TextView extends View {
 	public void setMinWidth(int minWidth) {}
 	public void setMaxWidth(int maxWidth) {}
 
-	public Typeface getTypeface() { return null; }
+	public Typeface getTypeface() { return typeface; }
 
 	public float getTextSize() { return 10; }
+
+	public CharSequence getAccessibilityClassName() { return "android.widget.TextView"; }
 
 	public int getGravity() {
 		return gravity;
@@ -306,14 +325,15 @@ public class TextView extends View {
 
 	public native final void native_setGravity(int gravity);
 
-	public int getCompoundPaddingTop() { return 0; }
-	public int getCompoundPaddingBottom() { return 0; }
+	public int getCompoundPaddingTop() { return paddingTop + (drawableTop != null ? compoundDrawablePadding : 0); }
+	public int getCompoundPaddingBottom() { return paddingBottom + (drawableBottom != null ? compoundDrawablePadding : 0); }
 
 	public CharSequence getText() {
 		return text;
 	};
 
-	public void setCompoundDrawablePadding(int pad) {}
+	public void setCompoundDrawablePadding(int pad) {this.compoundDrawablePadding = pad;
+		}
 
 	protected native void native_setCompoundDrawables(long widget, long left, long top, long right, long bottom);
 
@@ -322,6 +342,15 @@ public class TextView extends View {
 	private Drawable drawableTop = null;
 	private Drawable drawableRight = null;
 	private Drawable drawableBottom = null;
+
+	@Override
+	public void setPadding(int left, int top, int right, int bottom) {
+		paddingLeft = left;
+		paddingTop = top;
+		paddingRight = right;
+		paddingBottom = bottom;
+		super.setPadding(left, top, right, bottom);
+	}
 
 	public void setCompoundDrawables(Drawable left, Drawable top, Drawable right, Drawable bottom) {
 		native_setCompoundDrawables(widget,
@@ -336,6 +365,7 @@ public class TextView extends View {
 	}
 
 	public void setAllCaps(boolean allCaps) {
+		this.allCaps = allCaps;
 		String[] classesToRemove = {"ATL-text-uppercase"};
 		native_removeClasses(widget, classesToRemove);
 
@@ -346,7 +376,7 @@ public class TextView extends View {
 
 	public void setSaveEnabled(boolean enabled) {}
 
-	public final void setAutoLinkMask(int mask) {}
+	public final void setAutoLinkMask(int mask) { this.autoLinkMask = mask; }
 
 	public void setEditableFactory(Editable.Factory factory) {}
 
@@ -354,7 +384,7 @@ public class TextView extends View {
 
 	public int getInputType() { return 0; }
 
-	public final void setTransformationMethod(TransformationMethod method) {}
+	public final void setTransformationMethod(TransformationMethod method) { this.transformationMethod = method; }
 
 	public InputFilter[] getFilters() { return new InputFilter[0]; }
 
@@ -370,7 +400,7 @@ public class TextView extends View {
 
 	public void setMovementMethod(MovementMethod method) {}
 
-	public void setTextIsSelectable(boolean selectable) {}
+	public void setTextIsSelectable(boolean selectable) { this.textIsSelectable = selectable; }
 
 	public MovementMethod getMovementMethod() {
 		return new BaseMovementMethod();
@@ -409,9 +439,9 @@ public class TextView extends View {
 
 	public void setSingleLine(boolean singleLine) {}
 
-	public int getCompoundPaddingLeft() { return 0; }
+	public int getCompoundPaddingLeft() { return paddingLeft + (drawableLeft != null ? compoundDrawablePadding : 0); }
 
-	public int getCompoundPaddingRight() { return 0; }
+	public int getCompoundPaddingRight() { return paddingRight + (drawableRight != null ? compoundDrawablePadding : 0); }
 
 	public void setHint(int resId) {
 		setHint(getContext().getResources().getText(resId));
@@ -425,7 +455,7 @@ public class TextView extends View {
 
 	public boolean getLinksClickable() { return true; }
 
-	public boolean isTextSelectable() { return true; }
+	public boolean isTextSelectable() { return textIsSelectable; }
 
 	public void setCompoundDrawablesWithIntrinsicBounds(int left, int top, int right, int bottom) {}
 
@@ -461,7 +491,7 @@ public class TextView extends View {
 
 	public void setRawInputType(int type) {}
 
-	public TextUtils.TruncateAt getEllipsize() { return null; }
+	public TextUtils.TruncateAt getEllipsize() { return ellipsize; }
 
 	public void setLines(int lines) {}
 
@@ -556,7 +586,9 @@ public class TextView extends View {
 	public void setWidth(int width) {}
 	public void setHeight(int height) {}
 
-	public void setFreezesText(boolean freezesText) {}
+	public void setFreezesText(boolean freezesText) { this.freezesText = freezesText; }
+
+	public boolean getFreezesText() { return freezesText; }
 
 	public void setLetterSpacing(float letterSpacing) {}
 
