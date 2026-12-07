@@ -265,7 +265,13 @@ public class Environment {
 	 * Return the user data directory.
 	 */
 	public static File getDataDirectory() {
-		return getExternalStorageDirectory();
+		/* Closest analogue of /data in the managed layout: the
+		 * oncroc apps root (parent of the per-app directory). */
+		File perApp = getPrivateAppDataDir().getParentFile();
+		if (perApp == null)
+			return getPrivateAppDataDir();
+		File appsRoot = perApp.getParentFile();
+		return appsRoot != null ? appsRoot : perApp;
 	}
 
 	/**
@@ -325,12 +331,36 @@ public class Environment {
 	 * @see #getExternalStorageState()
 	 * @see #isExternalStorageRemovable()
 	 */
-	public static File getExternalStorageDirectory() {
+	private static File external_root_file = null;
+
+	/* Private per-app data dir (native app_data_dir): files/,
+	 * shared_prefs/, databases/, lib/. This is what
+	 * ApplicationInfo.dataDir and getFilesDir() are built on. */
+	public static File getPrivateAppDataDir() {
 		if (app_data_dir_file == null) {
 			app_data_dir_file = new File(native_get_app_data_dir());
 		}
 
 		return app_data_dir_file;
+	}
+
+	/* Public external storage root (the /sdcard analogue): a
+	 * symlink farm maintained by the oncroc launcher mapping
+	 * Android public types (DCIM, Download, ...) onto the real
+	 * XDG folders, so app files land where KDE users expect. */
+	public static File getExternalStorageDirectory() {
+		if (external_root_file == null) {
+			String root = System.getenv("ONCROC_EXTERNAL_ROOT");
+			if (root == null || root.isEmpty()) {
+				String dataHome = System.getenv("XDG_DATA_HOME");
+				if (dataHome == null || dataHome.isEmpty())
+					dataHome = System.getenv("HOME") + "/.local/share";
+				root = dataHome + "/oncroc/sdcard";
+			}
+			external_root_file = new File(root);
+		}
+
+		return external_root_file;
 	}
 
 	private static native String native_get_app_data_dir();

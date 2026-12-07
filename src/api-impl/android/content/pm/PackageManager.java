@@ -3616,8 +3616,12 @@ public class PackageManager {
 	 * @hide
 	 */
 	public static String getDataDirForUser(int userId, String packageName) {
-		// TODO: This should be shared with Installer's knowledge of user directory
-		return Environment.getDataDirectory().toString() + "/user/" + userId + "/" + packageName;
+		// Oncroc managed layout: the running app's per-app
+		// directory (parent of the private data dir) - ATL hosts
+		// one app at a time, so this is that app's directory.
+		java.io.File perAppDir = Environment.getPrivateAppDataDir().getParentFile();
+		return perAppDir != null ? perAppDir.getAbsolutePath()
+			: Environment.getPrivateAppDataDir().getAbsolutePath();
 	}
 
 	public PackageInstaller getPackageInstaller() {

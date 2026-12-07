@@ -118,8 +118,8 @@ public abstract class Context {
 		ATLLoadedApp primary_application = ATLLoadedApp.getPrimaryApplication();
 
 		ApplicationInfo application_info = primary_application.pkg.applicationInfo;
-		application_info.dataDir = Environment.getExternalStorageDirectory().getAbsolutePath();
-		application_info.nativeLibraryDir = (new File(Environment.getExternalStorageDirectory(), "lib")).getAbsolutePath();
+		application_info.dataDir = Environment.getPrivateAppDataDir().getAbsolutePath();
+		application_info.nativeLibraryDir = (new File(Environment.getPrivateAppDataDir(), "lib")).getAbsolutePath();
 		package_manager = new PackageManager();
 
 		Provider provider = new Provider("AndroidKeyStore", 1.0, "Android KeyStore provider") {};
@@ -232,7 +232,7 @@ public abstract class Context {
 
 	private File getDataDirFile() {
 		if (data_dir == null) {
-			data_dir = android.os.Environment.getExternalStorageDirectory();
+			data_dir = android.os.Environment.getPrivateAppDataDir();
 		}
 		return data_dir;
 	}
@@ -259,7 +259,12 @@ public abstract class Context {
 	}
 
 	public File getExternalFilesDir(String type) {
-		return getFilesDir();
+		File dir = new File(getDataDirFile(), "external-files");
+		if (type != null)
+			dir = new File(dir, type);
+		if (!dir.exists())
+			dir.mkdirs();
+		return dir;
 	}
 
 	public File[] getExternalFilesDirs(String type) {
@@ -268,7 +273,7 @@ public abstract class Context {
 
 	public File getObbDir() {
 		if (obb_dir == null) {
-			obb_dir = new File(getDataDirFile(), "Android/obb/" + getPackageName());
+			obb_dir = new File(getDataDirFile(), "external-files/obb");
 		}
 		if (!obb_dir.exists()) {
 			if (!obb_dir.mkdirs()) {
