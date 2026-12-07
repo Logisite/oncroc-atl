@@ -3,6 +3,8 @@ package android.app;
 import android.atl.ATLLoadedApp;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /* Client for oncrocd's notification service (fork addition).
  * Speaks the shared length-prefixed JSON protocol over a Unix
@@ -23,7 +25,7 @@ final class OncrocNotificationClient {
 		return System.getenv("ONCROC_SESSION_TOKEN") != null;
 	}
 
-	private static String packageName() {
+	static String packageName() {
 		try {
 			return ATLLoadedApp.getPrimaryApplication().getApplication().getPackageName();
 		} catch (Exception e) {
@@ -58,75 +60,123 @@ final class OncrocNotificationClient {
 	}
 
 	static void createChannel(String id, CharSequence name, int importance) {
-		String request = "{\"type\":\"create_channel\""
-			+ ",\"package\":\"" + escape(packageName()) + "\""
-			+ ",\"id\":\"" + escape(id) + "\""
-			+ ",\"name\":\"" + escape(String.valueOf(name)) + "\""
-			+ ",\"importance\":\"" + importanceName(importance) + "\"}";
-		String result = call(request);
-		System.out.println("oncroc: create_channel " + id + " -> " + result);
+		try {
+			JSONObject req = new JSONObject();
+			req.put("type", "create_channel");
+			req.put("package", packageName());
+			req.put("id", id);
+			req.put("name", String.valueOf(name));
+			req.put("importance", importanceName(importance));
+			System.out.println("oncroc: create_channel " + id + " -> " + call(req).optString("type", "error"));
+		} catch (Exception e) {
+			System.out.println("oncroc: create_channel failed: " + e);
+		}
+	}
+
+	static void deleteChannel(String id) {
+		try {
+			JSONObject req = new JSONObject();
+			req.put("type", "delete_channel");
+			req.put("package", packageName());
+			req.put("id", id);
+			System.out.println("oncroc: delete_channel " + id + " -> " + call(req).optString("type", "error"));
+		} catch (Exception e) {
+			System.out.println("oncroc: delete_channel failed: " + e);
+		}
 	}
 
 	static String post(int id, String tag, String channelId, String title, String text,
 	                   boolean ongoing, List<Notification.Action> actions) {
-		StringBuilder req = new StringBuilder();
-		req.append("{\"type\":\"post_notification\"");
-		req.append(",\"package\":\"").append(escape(packageName())).append("\"");
-		req.append(",\"id\":").append(id);
-		if (tag == null)
-			req.append(",\"tag\":null");
-		else
-			req.append(",\"tag\":\"").append(escape(tag)).append("\"");
-		req.append(",\"channel_id\":\"")
-		   .append(escape(channelId != null ? channelId : "default")).append("\"");
-		req.append(",\"title\":\"").append(escape(title)).append("\"");
-		req.append(",\"text\":\"").append(escape(text)).append("\"");
-		req.append(",\"ongoing\":").append(ongoing ? "true" : "false");
-		req.append(",\"actions\":[");
-		if (actions != null) {
-			boolean first = true;
-			for (Notification.Action action : actions) {
-				if (!first)
-					req.append(",");
-				first = false;
-				req.append("\"").append(escape(String.valueOf(action.title))).append("\"");
+		try {
+			JSONObject req = new JSONObject();
+			req.put("type", "post_notification");
+			req.put("package", packageName());
+			req.put("id", id);
+			req.put("tag", tag != null ? tag : JSONObject.NULL);
+			req.put("channel_id", channelId != null ? channelId : "default");
+			req.put("title", title);
+			req.put("text", text);
+			req.put("ongoing", ongoing);
+			JSONArray actionTitles = new JSONArray();
+			if (actions != null) {
+				for (Notification.Action action : actions)
+					actionTitles.put(String.valueOf(action.title));
 			}
+			req.put("actions", actionTitles);
+			return call(req).optString("type", "error");
+		} catch (Exception e) {
+			System.out.println("oncroc: post failed: " + e);
+			return "error";
 		}
-		req.append("]}");
-		return call(req.toString());
 	}
 
 	static void cancel(int id, String tag) {
-		String request = "{\"type\":\"cancel_notification\""
-			+ ",\"package\":\"" + escape(packageName()) + "\""
-			+ ",\"id\":" + id
-			+ ",\"tag\":" + (tag == null ? "null" : "\"" + escape(tag) + "\"")
-			+ "}";
-		String result = call(request);
-		System.out.println("oncroc: cancel_notification " + id + " -> " + result);
+		try {
+			JSONObject req = new JSONObject();
+			req.put("type", "cancel_notification");
+			req.put("package", packageName());
+			req.put("id", id);
+			req.put("tag", tag != null ? tag : JSONObject.NULL);
+			System.out.println("oncroc: cancel_notification " + id + " -> " + call(req).optString("type", "error"));
+		} catch (Exception e) {
+			System.out.println("oncroc: cancel failed: " + e);
+		}
+	}
+
+	static void cancelAll() {
+		try {
+			JSONObject req = new JSONObject();
+			req.put("type", "cancel_all_notifications");
+			req.put("package", packageName());
+			System.out.println("oncroc: cancel_all -> " + call(req).optString("type", "error"));
+		} catch (Exception e) {
+			System.out.println("oncroc: cancel_all failed: " + e);
+		}
+	}
+
+	static JSONArray listMine() {
+		try {
+			JSONObject req = new JSONObject();
+			req.put("type", "list_notifications");
+			req.put("package", packageName());
+			JSONArray items = call(req).optJSONArray("items");
+			return items != null ? items : new JSONArray();
+		} catch (Exception e) {
+			System.out.println("oncroc: list failed: " + e);
+			return new JSONArray();
+		}
 	}
 
 	/* One connection: authenticate frame + request frame, return
-	 * the request response's "type" value ("posted",
-	 * "permission_denied", "error", ...). */
-	private static String call(String requestJson) {
+	 * the request response as JSON (synthetic error on failure). */
+	private static JSONObject call(JSONObject request) {
 		try {
 			String token = System.getenv("ONCROC_SESSION_TOKEN");
 			if (token == null)
-				return "error";
-			byte[] auth = frame(("{\"type\":\"authenticate\",\"token\":\""
-				+ escape(token) + "\"}").getBytes(StandardCharsets.UTF_8));
-			byte[] req = frame(requestJson.getBytes(StandardCharsets.UTF_8));
-			byte[] payload = new byte[auth.length + req.length];
-			System.arraycopy(auth, 0, payload, 0, auth.length);
-			System.arraycopy(req, 0, payload, auth.length, req.length);
+				return errorJson();
+			JSONObject auth = new JSONObject();
+			auth.put("type", "authenticate");
+			auth.put("token", token);
+			byte[] authFrame = frame(auth.toString().getBytes(StandardCharsets.UTF_8));
+			byte[] reqFrame = frame(request.toString().getBytes(StandardCharsets.UTF_8));
+			byte[] payload = new byte[authFrame.length + reqFrame.length];
+			System.arraycopy(authFrame, 0, payload, 0, authFrame.length);
+			System.arraycopy(reqFrame, 0, payload, authFrame.length, reqFrame.length);
 			byte[] response = NotificationManager.nativeOncrocCall(socketPath(), payload);
 			if (response == null)
-				return "error";
-			return typeOf(new String(response, StandardCharsets.UTF_8));
+				return errorJson();
+			return new JSONObject(new String(response, StandardCharsets.UTF_8));
 		} catch (Exception e) {
 			System.out.println("oncroc: daemon call failed: " + e);
-			return "error";
+			return errorJson();
+		}
+	}
+
+	private static JSONObject errorJson() {
+		try {
+			return new JSONObject("{\"type\":\"error\"}");
+		} catch (Exception e) {
+			throw new AssertionError(e);
 		}
 	}
 
@@ -138,48 +188,5 @@ final class OncrocNotificationClient {
 		framed[3] = (byte) payload.length;
 		System.arraycopy(payload, 0, framed, 4, payload.length);
 		return framed;
-	}
-
-	private static String typeOf(String json) {
-		String key = "\"type\":\"";
-		int start = json.indexOf(key);
-		if (start < 0)
-			return "error";
-		start += key.length();
-		int end = json.indexOf('"', start);
-		return end < 0 ? "error" : json.substring(start, end);
-	}
-
-	private static String escape(String value) {
-		if (value == null)
-			return "";
-		StringBuilder out = new StringBuilder();
-		for (int i = 0; i < value.length(); i++) {
-			char c = value.charAt(i);
-			switch (c) {
-			case '"':
-				out.append("\\\"");
-				break;
-			case '\\':
-				out.append("\\\\");
-				break;
-			case '\n':
-				out.append("\\n");
-				break;
-			case '\r':
-				out.append("\\r");
-				break;
-			case '\t':
-				out.append("\\t");
-				break;
-			default:
-				if (c < 0x20)
-					out.append(String.format("\\u%04x", (int) c));
-				else
-					out.append(c);
-				break;
-			}
-		}
-		return out.toString();
 	}
 }
