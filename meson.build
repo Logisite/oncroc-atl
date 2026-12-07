@@ -157,6 +157,7 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/app/android_app_AlertDialog.c',
                                                                   	'src/api-impl-jni/app/android_app_Dialog.c',
                                                                   	'src/api-impl-jni/app/android_app_NotificationManager.c',
+                                                                  	'src/api-impl-jni/app/android_app_OncrocBridge.c',
                                                                   	'src/api-impl-jni/app/android_app_WallpaperManager.c',
                                                                         'src/api-impl-jni/android_inputmethodservice_InputMethodService.c',
                                                                   	'src/api-impl-jni/AssetInputStream.c',

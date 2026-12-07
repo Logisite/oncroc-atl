@@ -191,11 +191,6 @@ public class NotificationManager {
 	protected native void nativeCancel(int id);
 	protected native void nativeCancelMPRIS();
 
-	/* Socket exchange for OncrocNotificationClient: sends the
-	 * concatenated frames (authenticate + request) to the
-	 * oncrocd Unix socket and returns the last response frame's
-	 * payload, or null on any transport failure. */
-	static native byte[] nativeOncrocCall(String socketPath, byte[] payload);
 
 	public void createNotificationChannelGroup(NotificationChannelGroup group) {
 		if (group != null)
@@ -316,7 +311,7 @@ public class NotificationManager {
 	public Policy getConsolidatedNotificationPolicy() {
 		/* Zen-rule consolidation is not modeled yet; the stored
 		 * policy is the consolidated answer until daemon DND
-		 * enforcement lands (parity ticket for android.app). */
+		 * enforcement lands. */
 		return notificationPolicy;
 	}
 
