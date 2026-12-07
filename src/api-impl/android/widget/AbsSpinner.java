@@ -20,10 +20,12 @@ import android.content.Context;
 import android.content.res.TypedArray;
 import android.database.DataSetObserver;
 import android.graphics.Rect;
+import android.os.Parcelable;
 import android.util.AttributeSet;
 import android.util.SparseArray;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.autofill.AutofillValue;
 import com.android.internal.R;
 
 /**
@@ -302,6 +304,43 @@ public abstract class AbsSpinner extends AdapterView<SpinnerAdapter> {
 		} else {
 			return null;
 		}
+	}
+
+	// ATL View declares no accessibility-class-name hook;
+	// kept for SDK signature parity.
+	public CharSequence getAccessibilityClassName() {
+		return AbsSpinner.class.getName();
+	}
+
+	public int getAutofillType() {
+		// View.AUTOFILL_TYPE_LIST; ATL View has no constant.
+		return 2;
+	}
+
+	public AutofillValue getAutofillValue() {
+		int selected = getSelectedItemPosition();
+		return selected >= 0 ? AutofillValue.forList(selected) : null;
+	}
+
+	public void autofill(AutofillValue value) {
+		if (value == null || !value.isList())
+			return;
+		int index = value.getListValue();
+		if (index >= 0 && index < getCount())
+			setSelection(index);
+	}
+
+	// Hierarchy state saving is not implemented in ATL yet
+	// (AbsSavedState is an empty stub), so there is no saved
+	// selection to dispatch or restore. Parity only.
+	public void dispatchRestoreInstanceState(SparseArray<Parcelable> container) {
+	}
+
+	public Parcelable onSaveInstanceState() {
+		return null;
+	}
+
+	public void onRestoreInstanceState(Parcelable state) {
 	}
 
 	/**
