@@ -550,19 +550,54 @@ public class Canvas {
 	}
 
 	public void drawARGB(int a, int r, int g, int b) {
-		Log.w("Canvas", "STUB: drawARGB(" + a + ", " + r + ", " + g + ", " + b + ")");
+		drawColor(Color.argb(a, r, g, b));
+	}
+
+	public void drawRGB(int r, int g, int b) {
+		drawColor(Color.rgb(r, g, b));
+	}
+
+	public void skew(float sx, float sy) {
+		Matrix matrix = new Matrix();
+		matrix.setSkew(sx, sy);
+		concat(matrix);
 	}
 
 	public int saveLayer(RectF bounds, Paint paint, int flags) {
-		return save();
+		synchronized (bitmap) {
+			gsk_canvas.snapshot = bitmap.getSnapshot();
+			return gsk_canvas.saveLayer(bounds, paint, flags);
+		}
 	}
 
 	public int saveLayer(RectF bounds, Paint paint) {
-		return save();
+		return saveLayer(bounds, paint, 0);
 	}
 
 	public int saveLayer(float left, float top, float right, float bottom, Paint paint) {
-		return save();
+		return saveLayer(new RectF(left, top, right, bottom), paint, 0);
+	}
+
+	public int saveLayer(float left, float top, float right, float bottom, Paint paint, int flags) {
+		return saveLayer(new RectF(left, top, right, bottom), paint, flags);
+	}
+
+	public int saveLayerAlpha(RectF bounds, int alpha) {
+		return saveLayerAlpha(bounds, alpha, 0);
+	}
+
+	public int saveLayerAlpha(RectF bounds, int alpha, int flags) {
+		Paint paint = new Paint();
+		paint.setAlpha(alpha);
+		return saveLayer(bounds, paint, flags);
+	}
+
+	public int saveLayerAlpha(float left, float top, float right, float bottom, int alpha) {
+		return saveLayerAlpha(new RectF(left, top, right, bottom), alpha, 0);
+	}
+
+	public int saveLayerAlpha(float left, float top, float right, float bottom, int alpha, int flags) {
+		return saveLayerAlpha(new RectF(left, top, right, bottom), alpha, flags);
 	}
 
 	public void drawOval(RectF oval, Paint paint) {
