@@ -275,6 +275,11 @@ public final class AudioFocusRequest {
 		return mFocusGain;
 	}
 
+	/* ATL-internal: framework-side focus dispatch. */
+	OnAudioFocusChangeListener getListenerForAtl() {
+		return mFocusListener;
+	}
+
 	/**
 	 * Returns whether the application that would use this {@code AudioFocusRequest} would pause
 	 * when it is requested to duck.
