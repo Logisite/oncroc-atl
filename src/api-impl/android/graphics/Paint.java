@@ -135,6 +135,14 @@ public class Paint {
 
 	public Shader setShader(Shader shader) {
 		this.shader = shader;
+		if (shader instanceof LinearGradient) {
+			LinearGradient gradient = (LinearGradient)shader;
+			native_setLinearGradient(paint, gradient.x0, gradient.y0, gradient.x1, gradient.y1,
+				gradient.colors, gradient.positions,
+				gradient.tileMode == Shader.TileMode.CLAMP ? 0 : 1);
+		} else {
+			native_clearGradient(paint);
+		}
 		return shader;
 	}
 
@@ -429,4 +437,9 @@ public class Paint {
 	private static native void native_set_text_align(long paint, int align);
 	private static native float native_get_font_metrics(long paint, FontMetrics metrics);
 	private static native int native_get_font_metrics_int(long paint, FontMetricsInt metrics);
+
+	private native void native_setLinearGradient(long paint, float x0, float y0, float x1, float y1,
+	                                             int[] colors, float[] positions, int repeatKind);
+
+	private native void native_clearGradient(long paint);
 }

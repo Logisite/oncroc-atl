@@ -124,3 +124,132 @@ JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeCreateEmpyNode(JNIEnv
 {
 	return _INTPTR(gsk_container_node_new(NULL, 0));
 }
+
+JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeRef(JNIEnv *env, jobject this, jlong node_ptr)
+{
+	(void)env;
+	(void)this;
+	return _INTPTR(gsk_render_node_ref(_PTR(node_ptr)));
+}
+
+static GskPath *rounded_rect_path(float left, float top, float right, float bottom, float radius)
+{
+	GskPathBuilder *builder = gsk_path_builder_new();
+	GskRoundedRect rounded = GSK_ROUNDED_RECT_INIT(left, top, right - left, bottom - top);
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		rounded.corner[i].width = radius;
+		rounded.corner[i].height = radius;
+	}
+	gsk_path_builder_add_rounded_rect(builder, &rounded);
+	return gsk_path_builder_free_to_path(builder);
+}
+
+static float shadow_alpha(float elevation)
+{
+	float alpha = 0.16f + elevation * 0.01f;
+
+	return alpha > 0.35f ? 0.35f : alpha;
+}
+
+/* Rounded-rect outline clip via an alpha mask: GSK clip
+ * nodes are rectangle-only, so the outline path becomes
+ * the mask and the child is masked by it. Consumes the
+ * caller's node reference (same convention as nativeClip). */
+JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeClipOutline(JNIEnv *env, jobject this, jlong node_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloat radius)
+{
+	GskRenderNode *node = _PTR(node_ptr);
+	GskPath *path = rounded_rect_path(left, top, right - left, bottom - top, radius);
+	graphene_rect_t bounds = GRAPHENE_RECT_INIT(left, top, right - left, bottom - top);
+	GskRenderNode *white = gsk_color_node_new(&(GdkRGBA){1, 1, 1, 1}, &bounds);
+	GskRenderNode *mask = gsk_fill_node_new(white, path, GSK_FILL_RULE_WINDING);
+	GskRenderNode *clipped = gsk_mask_node_new(node, mask, GSK_MASK_MODE_ALPHA);
+
+	gsk_render_node_unref(white);
+
+	(void)env;
+	(void)this;
+	gsk_path_unref(path);
+	gsk_render_node_unref(mask);
+	gsk_render_node_unref(node);
+	return _INTPTR(clipped);
+}
+
+JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeClipPathNode(JNIEnv *env, jobject this, jlong node_ptr, jlong path_ptr, jint fill_rule)
+{
+	GskRenderNode *node = _PTR(node_ptr);
+	graphene_rect_t bounds;
+
+	gsk_path_get_bounds(_PTR(path_ptr), &bounds);
+	GskRenderNode *white = gsk_color_node_new(&(GdkRGBA){1, 1, 1, 1}, &bounds);
+	GskRenderNode *mask = gsk_fill_node_new(white, _PTR(path_ptr), (GskFillRule)fill_rule);
+	GskRenderNode *clipped = gsk_mask_node_new(node, mask, GSK_MASK_MODE_ALPHA);
+
+	gsk_render_node_unref(white);
+
+	(void)env;
+	(void)this;
+	gsk_render_node_unref(mask);
+	gsk_render_node_unref(node);
+	return _INTPTR(clipped);
+}
+
+JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeOpacity(JNIEnv *env, jobject this, jlong node_ptr, jfloat alpha)
+{
+	GskRenderNode *node = _PTR(node_ptr);
+	GskRenderNode *opacity_node = gsk_opacity_node_new(node, alpha);
+
+	(void)env;
+	(void)this;
+	gsk_render_node_unref(node);
+	return _INTPTR(opacity_node);
+}
+
+/* Elevation shadow approximation: one outset shadow under
+ * the content, offset and blur scaled from elevation.
+ * Android uses separate umbra/ambient shadows; this is
+ * the single-shadow closest match GSK offers. */
+JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeShadowedRoundRect(JNIEnv *env, jobject this, jlong node_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloat radius, jfloat elevation)
+{
+	GskRenderNode *node = _PTR(node_ptr);
+	GskRoundedRect rounded = GSK_ROUNDED_RECT_INIT(left, top, right - left, bottom - top);
+	GdkRGBA color = {0, 0, 0, shadow_alpha(elevation)};
+	GskRenderNode *shadow;
+	GskRenderNode *children[2];
+	GskRenderNode *container;
+	int i;
+
+	(void)env;
+	(void)this;
+	for (i = 0; i < 4; i++) {
+		rounded.corner[i].width = radius;
+		rounded.corner[i].height = radius;
+	}
+	shadow = gsk_outset_shadow_node_new(&rounded, &color, 0.0f, elevation * 0.5f, 0.0f, elevation * 0.75f + 1.0f);
+	children[0] = shadow;
+	children[1] = node;
+	container = gsk_container_node_new(children, 2);
+	gsk_render_node_unref(shadow);
+	gsk_render_node_unref(node);
+	return _INTPTR(container);
+}
+
+JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeShadowedPath(JNIEnv *env, jobject this, jlong node_ptr, jlong path_ptr, jint fill_rule, jfloat elevation)
+{
+	GskRenderNode *node = _PTR(node_ptr);
+	GskShadow shadow;
+	GskRenderNode *shadowed;
+
+	(void)env;
+	(void)this;
+	(void)path_ptr;
+	(void)fill_rule;
+	shadow.color = (GdkRGBA){0, 0, 0, shadow_alpha(elevation)};
+	shadow.dx = 0.0f;
+	shadow.dy = elevation * 0.5f;
+	shadow.radius = elevation * 0.75f + 1.0f;
+	shadowed = gsk_shadow_node_new(node, &shadow, 1);
+	gsk_render_node_unref(node);
+	return _INTPTR(shadowed);
+}

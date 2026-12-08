@@ -106,6 +106,45 @@ public class GskCanvas extends DisplayListCanvas {
 		return !bounds.isEmpty();
 	}
 
+	private void recordPush() {
+		int save_count = getSaveCount();
+		if (push_history == null)
+			push_history = new int[save_count + 1];
+		else if (push_history.length <= save_count)
+			push_history = Arrays.copyOf(push_history, save_count + 1);
+		push_history[save_count]++;
+	}
+
+	@Override
+	public boolean clipPath(Path path, Region.Op op) {
+		if (op == Region.Op.DIFFERENCE) {
+			native_clipPathDifference(snapshot, path.getGskPath(), path.getFillType().fill_rule);
+			recordPush();
+			return true;
+		}
+		// INTERSECT is the mask path above; UNION, XOR,
+		// REVERSE_DIFFERENCE and REPLACE have no snapshot
+		// equivalent and degrade to INTERSECT.
+		return clipPath(path);
+	}
+
+	@Override
+	public int saveLayer(RectF bounds, Paint paint, int flags) {
+		int count = save();
+		if (paint != null && paint.getAlpha() < 255) {
+			native_pushOpacity(snapshot, paint.getAlpha() / 255.0f);
+			recordPush();
+		}
+		if (bounds != null)
+			clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom);
+		return count;
+	}
+
+	@Override
+	public int saveLayer(float left, float top, float right, float bottom, Paint paint) {
+		return saveLayer(new RectF(left, top, right, bottom), paint, 0);
+	}
+
 	@Override
 	public void drawBitmap(Bitmap bitmap, Rect src, Rect dst, Paint paint) {
 		if (src == null)
@@ -185,6 +224,8 @@ public class GskCanvas extends DisplayListCanvas {
 	protected native void native_concat(long snapshot, long matrix);
 	protected native void native_clipRect(long snapshot, float left, float top, float right, float bottom);
 	protected native void native_clipPath(long snapshot, long path, int fill_rule);
+	protected native void native_clipPathDifference(long snapshot, long path, int fill_rule);
+	protected native void native_pushOpacity(long snapshot, float alpha);
 	protected native void native_pop(long snapshot, int pop_count);
 	protected native void native_drawRenderNode(long snapshot, long render_node);
 }

@@ -220,3 +220,59 @@ JNIEXPORT jint JNICALL Java_android_graphics_Paint_native_1get_1font_1metrics_1i
 	pango_font_metrics_unref(font_metrics);
 	return height;
 }
+
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1setLinearGradient(JNIEnv *env, jobject this, jlong paint_ptr, jfloat x0, jfloat y0, jfloat x1, jfloat y1, jintArray colors, jfloatArray positions, jint repeat_kind)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	jsize count = colors ? (*env)->GetArrayLength(env, colors) : 0;
+	jsize i;
+
+	free(paint->grad_colors);
+	free(paint->grad_positions);
+	paint->grad_colors = NULL;
+	paint->grad_positions = NULL;
+	paint->grad_count = 0;
+	paint->has_gradient = FALSE;
+	if (count <= 0)
+		return;
+	paint->grad_colors = malloc(count * sizeof(GdkRGBA));
+	{
+		jint *color_data = (*env)->GetIntArrayElements(env, colors, NULL);
+
+		for (i = 0; i < count; i++) {
+			jint c = color_data[i];
+
+			paint->grad_colors[i] = (GdkRGBA){
+				((c >> 16) & 0xff) / 255.0f,
+				((c >> 8) & 0xff) / 255.0f,
+				(c & 0xff) / 255.0f,
+				((c >> 24) & 0xff) / 255.0f};
+		}
+		(*env)->ReleaseIntArrayElements(env, colors, color_data, 0);
+	}
+	if (positions && (*env)->GetArrayLength(env, positions) == count) {
+		paint->grad_positions = malloc(count * sizeof(float));
+		(*env)->GetFloatArrayRegion(env, positions, 0, count, paint->grad_positions);
+	}
+	paint->grad_x0 = x0;
+	paint->grad_y0 = y0;
+	paint->grad_x1 = x1;
+	paint->grad_y1 = y1;
+	paint->grad_repeat = (int)repeat_kind;
+	paint->grad_count = (int)count;
+	paint->has_gradient = TRUE;
+}
+
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1clearGradient(JNIEnv *env, jobject this, jlong paint_ptr)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+
+	(void)env;
+	(void)this;
+	free(paint->grad_colors);
+	free(paint->grad_positions);
+	paint->grad_colors = NULL;
+	paint->grad_positions = NULL;
+	paint->grad_count = 0;
+	paint->has_gradient = FALSE;
+}

@@ -600,7 +600,10 @@ public class Canvas {
 	}
 
 	public boolean clipPath(Path path, Region.Op op) {
-		return clipPath(path);
+		synchronized (bitmap) {
+			gsk_canvas.snapshot = bitmap.getSnapshot();
+			return gsk_canvas.clipPath(path, op);
+		}
 	}
 
 	public boolean isHardwareAccelerated() {

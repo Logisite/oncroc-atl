@@ -39,6 +39,12 @@ public class RenderNode {
 	private native long nativePatchNode(long node, long old_child, long new_child);
 	private native long nativeTransform(long node, float scaleX, float scaleY, float translationX, float translationY, float rotation, float pivotX, float pivotY);
 	private native long nativeClip(long node, float left, float top, float right, float bottom);
+	private native long nativeRef(long node);
+	private native long nativeClipOutline(long node, float left, float top, float right, float bottom, float radius);
+	private native long nativeClipPathNode(long node, long path, int fill_rule);
+	private native long nativeOpacity(long node, float alpha);
+	private native long nativeShadowedRoundRect(long node, float left, float top, float right, float bottom, float radius, float elevation);
+	private native long nativeShadowedPath(long node, long path, int fill_rule, float elevation);
 	private native void nativeUnref(long node);
 	private native long nativeAddStubNode(long snapshot);
 	private native long nativeCreateEmpyNode();
@@ -294,12 +300,29 @@ public class RenderNode {
 		}
 		if (transformed_node == 0 || old_render_node != render_node) {
 			nativeUnref(transformed_node);
-			transformed_node = nativeTransform(render_node, scaleX, scaleY, translationX, translationY, rotation, pivotX, pivotY);
-			if (clipToOutline) {
-				Rect bounds = new Rect();
-				outline.getRect(bounds);
-				transformed_node = nativeClip(transformed_node, bounds.left, bounds.top, bounds.right, bounds.bottom);
+			long node = nativeRef(render_node);
+			Rect bounds = new Rect();
+			boolean roundRectOutline = outline != null && outline.getRect(bounds);
+			if (clipToOutline && roundRectOutline) {
+				float radius = outline.getRadius();
+				node = radius > 0
+					? nativeClipOutline(node, bounds.left, bounds.top, bounds.right, bounds.bottom, radius)
+					: nativeClip(node, bounds.left, bounds.top, bounds.right, bounds.bottom);
+			} else if (clipToOutline && outline != null && outline.mMode == Outline.MODE_PATH && outline.mPath != null) {
+				node = nativeClipPathNode(node, outline.mPath.getGskPath(), outline.mPath.getFillType().fill_rule);
 			}
+			if (elevation > 0 && outline != null) {
+				if (roundRectOutline) {
+					node = nativeShadowedRoundRect(node, bounds.left, bounds.top, bounds.right, bounds.bottom,
+						Math.max(0, outline.getRadius()), elevation);
+				} else if (outline.mMode == Outline.MODE_PATH && outline.mPath != null) {
+					node = nativeShadowedPath(node, outline.mPath.getGskPath(), outline.mPath.getFillType().fill_rule, elevation);
+				}
+			}
+			transformed_node = nativeTransform(node, scaleX, scaleY, translationX, translationY, rotation, pivotX, pivotY);
+			nativeUnref(node);
+			if (alpha < 1.0f)
+				transformed_node = nativeOpacity(transformed_node, alpha);
 		}
 		return transformed_node;
 	}

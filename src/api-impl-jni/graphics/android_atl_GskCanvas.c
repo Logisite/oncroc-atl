@@ -39,6 +39,52 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJIIIIIIII
 		gtk_snapshot_pop(snapshot);
 }
 
+static GskRenderNode *make_gradient_node(struct AndroidPaint *paint, const graphene_rect_t *bounds)
+{
+	GskColorStop *stops;
+	GskRenderNode *node;
+	graphene_point_t start = GRAPHENE_POINT_INIT(paint->grad_x0, paint->grad_y0);
+	graphene_point_t end = GRAPHENE_POINT_INIT(paint->grad_x1, paint->grad_y1);
+	int i;
+
+	if (!paint->has_gradient || paint->grad_count <= 0)
+		return NULL;
+	stops = g_new(GskColorStop, paint->grad_count);
+	for (i = 0; i < paint->grad_count; i++) {
+		stops[i].offset = paint->grad_positions ? paint->grad_positions[i]
+			: (paint->grad_count > 1 ? (float)i / (paint->grad_count - 1) : 0.0f);
+		stops[i].color = paint->grad_colors[i];
+	}
+	if (paint->grad_repeat)
+		node = gsk_repeating_linear_gradient_node_new(bounds, &start, &end, stops, paint->grad_count);
+	else
+		node = gsk_linear_gradient_node_new(bounds, &start, &end, stops, paint->grad_count);
+	g_free(stops);
+	return node;
+}
+
+static void append_paint_fill(GdkSnapshot *snapshot, GskPath *path, GskFillRule rule, struct AndroidPaint *paint)
+{
+	graphene_rect_t bounds;
+	GskRenderNode *gradient;
+
+	if (!paint->has_gradient) {
+		gtk_snapshot_append_fill(snapshot, path, rule, &paint->color);
+		return;
+	}
+	gsk_path_get_bounds(path, &bounds);
+	gradient = make_gradient_node(paint, &bounds);
+	if (!gradient) {
+		gtk_snapshot_append_fill(snapshot, path, rule, &paint->color);
+		return;
+	}
+	gtk_snapshot_push_mask(snapshot, GSK_MASK_MODE_ALPHA);
+	gtk_snapshot_append_fill(snapshot, path, rule, &(GdkRGBA){1, 1, 1, 1});
+	gtk_snapshot_append_node(snapshot, gradient);
+	gtk_snapshot_pop(snapshot);
+	gsk_render_node_unref(gradient);
+}
+
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRect(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jlong paint_ptr)
 {
 	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
@@ -46,7 +92,17 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRect(JNIEnv *env, 
 	graphene_rect_t bounds = GRAPHENE_RECT_INIT(left, top, right - left, bottom - top);
 	if (paint->use_color_filter)
 		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
-	gtk_snapshot_append_color(snapshot, &paint->color, &bounds);
+	if (paint->has_gradient) {
+		GskPathBuilder *builder = gsk_path_builder_new();
+		GskPath *rect_path;
+
+		gsk_path_builder_add_rect(builder, &bounds);
+		rect_path = gsk_path_builder_free_to_path(builder);
+		append_paint_fill(snapshot, rect_path, GSK_FILL_RULE_WINDING, paint);
+		gsk_path_unref(rect_path);
+	} else {
+		gtk_snapshot_append_color(snapshot, &paint->color, &bounds);
+	}
 	if (paint->use_color_filter)
 		gtk_snapshot_pop(snapshot);
 }
@@ -62,7 +118,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawPath(JNIEnv *env, 
 		gtk_snapshot_append_stroke(snapshot, path, paint->gsk_stroke, &paint->color);
 	}
 	if (paint->is_fill) {
-		gtk_snapshot_append_fill(snapshot, path, fill_rule, &paint->color);
+		append_paint_fill(snapshot, path, fill_rule, paint);
 	}
 	if (paint->use_color_filter)
 		gtk_snapshot_pop(snapshot);
@@ -173,7 +229,18 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRoundRect(JNIEnv *
 		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
 	if (paint->is_fill) {
 		gtk_snapshot_push_rounded_clip(snapshot, &round_rect);
-		gtk_snapshot_append_color(snapshot, gdk_color, &round_rect.bounds);
+		if (paint->has_gradient) {
+			GskRenderNode *gradient = make_gradient_node(paint, &round_rect.bounds);
+
+			if (gradient) {
+				gtk_snapshot_append_node(snapshot, gradient);
+				gsk_render_node_unref(gradient);
+			} else {
+				gtk_snapshot_append_color(snapshot, gdk_color, &round_rect.bounds);
+			}
+		} else {
+			gtk_snapshot_append_color(snapshot, gdk_color, &round_rect.bounds);
+		}
 		gtk_snapshot_pop(snapshot);
 	}
 	if (paint->is_stroke) {
@@ -221,7 +288,32 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1clipPath(JNIEnv *env, 
 {
 	GdkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
 	GskPath *path = _PTR(path_ptr);
+	/* Mask stays active until restore pops it (push_history). */
 	gtk_snapshot_push_mask(snapshot, GSK_MASK_MODE_ALPHA);
 	gtk_snapshot_append_fill(snapshot, path, fill_rule, &(GdkRGBA){1, 1, 1, 1});
-	gtk_snapshot_pop(snapshot);
+}
+
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1pushOpacity(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jfloat alpha)
+{
+	(void)env;
+	(void)this_class;
+	gtk_snapshot_push_opacity(((GtkSnapshot *)_PTR(snapshot_ptr)), alpha);
+}
+
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1clipPathDifference(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jlong path_ptr, jint fill_rule)
+{
+	GdkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
+	GskPathBuilder *builder = gsk_path_builder_new();
+	graphene_rect_t huge = GRAPHENE_RECT_INIT(-100000, -100000, 200000, 200000);
+	GskPath *mask_path;
+
+	(void)env;
+	(void)this_class;
+	(void)fill_rule;
+	gsk_path_builder_add_rect(builder, &huge);
+	gsk_path_builder_add_path(builder, _PTR(path_ptr));
+	mask_path = gsk_path_builder_free_to_path(builder);
+	gtk_snapshot_push_mask(snapshot, GSK_MASK_MODE_ALPHA);
+	gtk_snapshot_append_fill(snapshot, mask_path, GSK_FILL_RULE_EVEN_ODD, &(GdkRGBA){1, 1, 1, 1});
+	gsk_path_unref(mask_path);
 }
