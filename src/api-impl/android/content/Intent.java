@@ -13,6 +13,8 @@ import com.android.internal.R;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import org.xmlpull.v1.XmlPullParser;
@@ -492,6 +494,10 @@ public class Intent implements Parcelable {
 	private String type;
 	private String packageName;
 	private Intent selector;
+	private Set<String> categories;
+	private ClipData clipData;
+	private Rect sourceBounds;
+	private ClassLoader extrasClassLoader;
 
 	@Export
 	public Intent() {}
@@ -500,6 +506,15 @@ public class Intent implements Parcelable {
 		this.data = o.data;
 		this.extras = o.extras;
 		this.component = o.component;
+		this.type = o.type;
+		this.flags = o.flags;
+		this.packageName = o.packageName;
+		this.selector = o.selector;
+		this.clipData = o.clipData;
+		this.sourceBounds = o.sourceBounds;
+		this.extrasClassLoader = o.extrasClassLoader;
+		if (o.categories != null)
+			this.categories = new LinkedHashSet<String>(o.categories);
 	}
 	public Intent(String action) {
 		this.action = action;
@@ -758,8 +773,20 @@ public class Intent implements Parcelable {
 		return extras;
 	}
 
-	public Intent addCategory(String action) {
+	public Intent addCategory(String category) {
+		if (categories == null)
+			categories = new LinkedHashSet<String>();
+		categories.add(category);
 		return this;
+	}
+
+	public void removeCategory(String category) {
+		if (categories != null)
+			categories.remove(category);
+	}
+
+	private Set<String> categoriesOrEmpty() {
+		return categories != null ? categories : Collections.<String>emptySet();
 	}
 
 	@Override
@@ -768,11 +795,16 @@ public class Intent implements Parcelable {
 	}
 
 	public static Intent createChooser(Intent target, CharSequence title) {
-		return target;
+		Intent chooser = new Intent(ACTION_CHOOSER);
+		chooser.putExtra(EXTRA_INTENT, target);
+		chooser.putExtra(EXTRA_TITLE, title);
+		return chooser;
 	}
 
 	public static Intent createChooser(Intent target, CharSequence title, IntentSender sender) {
-		return target;
+		if (sender != null)
+			System.out.println("Intent.createChooser: IntentSender routing unsupported in ATL");
+		return createChooser(target, title);
 	}
 
 	public Intent setDataAndType(Uri uri, String type) {
@@ -824,7 +856,7 @@ public class Intent implements Parcelable {
 	}
 
 	public ClipData getClipData() {
-		return null;
+		return clipData;
 	}
 
 	public static class ShortcutIconResource {
@@ -834,7 +866,16 @@ public class Intent implements Parcelable {
 		}
 	}
 
-	public void setExtrasClassLoader(ClassLoader loader) {}
+	public void setExtrasClassLoader(ClassLoader loader) {
+		extrasClassLoader = loader;
+		extras.setClassLoader(loader);
+		if (selector != null)
+			selector.setExtrasClassLoader(loader);
+	}
+
+	public ClassLoader getExtrasClassLoader() {
+		return extrasClassLoader;
+	}
 
 	@Export
 	public Intent setClassName(Context packageContext, String className) {
@@ -843,11 +884,17 @@ public class Intent implements Parcelable {
 	}
 
 	public String resolveTypeIfNeeded(ContentResolver resolver) {
-		return type;
+		if (type != null || data == null || resolver == null)
+			return type;
+		try {
+			return resolver.getType(data);
+		} catch (Exception e) {
+			return null;
+		}
 	}
 
 	public Set<String> getCategories() {
-		return Collections.emptySet();
+		return categoriesOrEmpty();
 	}
 
 	public byte[] getByteArrayExtra(String name) {
@@ -864,7 +911,22 @@ public class Intent implements Parcelable {
 	}
 
 	public int filterHashCode() {
-		return 0;
+		int hash = 0;
+		if (action != null)
+			hash += action.hashCode();
+		if (data != null)
+			hash += data.hashCode();
+		if (type != null)
+			hash += type.hashCode();
+		if (packageName != null)
+			hash += packageName.hashCode();
+		if (component != null)
+			hash += component.hashCode();
+		if (categories != null) {
+			for (String category : categories)
+				hash += category.hashCode();
+		}
+		return hash;
 	}
 
 	public static Intent parseIntent(Resources res, XmlPullParser parser, AttributeSet attrs) {
@@ -891,20 +953,30 @@ public class Intent implements Parcelable {
 		return component;
 	}
 
-	public void setSourceBounds(Rect sourceBounds) {}
+	public void setSourceBounds(Rect sourceBounds) {
+		this.sourceBounds = sourceBounds;
+	}
 
 	public Rect getSourceBounds() {
-		return null;
+		return sourceBounds;
 	}
 
 	public void setSelector(Intent selector) {
 		this.selector = selector;
 	}
 
-	public void setClipData(ClipData clip) {}
+	public void setClipData(ClipData clip) {
+		this.clipData = clip;
+	}
 
 	public String resolveType(Context context) {
-		return type;
+		if (type != null || data == null || context == null)
+			return type;
+		try {
+			return context.getContentResolver().getType(data);
+		} catch (Exception e) {
+			return null;
+		}
 	}
 
 	public Intent getSelector() {
@@ -915,7 +987,9 @@ public class Intent implements Parcelable {
 		return Objects.equals(this.action, other.action)
 		    && Objects.equals(this.component, other.component)
 		    && Objects.equals(this.data, other.data)
-		    && Objects.equals(this.type, other.type);
+		    && Objects.equals(this.type, other.type)
+		    && Objects.equals(this.packageName, other.packageName)
+		    && categoriesOrEmpty().equals(other.categoriesOrEmpty());
 	}
 
 	public long[] getLongArrayExtra(String name) {
@@ -944,7 +1018,13 @@ public class Intent implements Parcelable {
 	}
 
 	public static String normalizeMimeType(String mimeType) {
-		return mimeType;
+		if (mimeType == null)
+			return null;
+		String normalized = mimeType.trim().toLowerCase(Locale.ROOT);
+		int parameters = normalized.indexOf(';');
+		if (parameters >= 0)
+			normalized = normalized.substring(0, parameters).trim();
+		return normalized.isEmpty() ? null : normalized;
 	}
 
 	public CharSequence getCharSequenceExtra(String name) {
