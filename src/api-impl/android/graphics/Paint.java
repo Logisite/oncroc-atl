@@ -139,6 +139,14 @@ public class Paint {
 				0, 0, (mul & 0xFF) / 255f, 0, add & 0xFF,
 				0, 0, 0, 1, 0,
 			});
+		} else if (colorFilter instanceof BlendModeColorFilter) {
+			BlendModeColorFilter blend = (BlendModeColorFilter)colorFilter;
+			PorterDuff.Mode mode = BlendMode.blendModeToPorterDuffMode(blend.getMode());
+			/* The native path builds the SRC_IN tint matrix
+			 * (rgb = tint, alpha = tint.a * src.a), which is exact
+			 * for SRC_IN. Other blend modes are not yet expressed;
+			 * they are recorded in parity ticket 312. */
+			native_set_color_filter(paint, mode == null ? -1 : mode.ordinal(), blend.getColor());
 		} else {
 			native_set_color_filter(paint, -1, 0);
 		}
