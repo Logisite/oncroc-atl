@@ -23,6 +23,8 @@ public class Paint {
 	private Shader shader;
 	private Align align = Align.CENTER;
 	private ColorFilter color_filter;
+	private PathEffect path_effect;
+	private MaskFilter mask_filter;
 
 	public Paint() {
 		paint = native_create();
@@ -349,10 +351,17 @@ public class Paint {
 	}
 
 	public PathEffect getPathEffect() {
-		return new PathEffect();
+		return path_effect;
 	}
 
 	public PathEffect setPathEffect(PathEffect effect) {
+		path_effect = effect;
+		if (effect instanceof DashPathEffect) {
+			DashPathEffect dash = (DashPathEffect)effect;
+			native_set_dash(paint, dash.getIntervals(), dash.getPhase());
+		} else {
+			native_clear_dash(paint);
+		}
 		return effect;
 	}
 
@@ -409,7 +418,14 @@ public class Paint {
 
 	public boolean hasGlyph(String text) { return false; }
 
-	public MaskFilter setMaskFilter(MaskFilter filter) { return filter; }
+	public MaskFilter setMaskFilter(MaskFilter filter) {
+		mask_filter = filter;
+		return filter;
+	}
+
+	public MaskFilter getMaskFilter() {
+		return mask_filter;
+	}
 
 	public boolean isFakeBoldText() {
 		return false;
@@ -449,6 +465,8 @@ public class Paint {
 	private static native float native_get_text_size(long paint);
 	private static native void native_set_color_filter(long paint, int mode, int color);
 	private static native void native_set_color_matrix(long paint, float[] matrix);
+	private static native void native_set_dash(long paint, float[] intervals, float phase);
+	private static native void native_clear_dash(long paint);
 	private static native void native_get_text_bounds(long paint, String text, Rect bounds);
 	private static native void native_set_text_align(long paint, int align);
 	private static native float native_get_font_metrics(long paint, FontMetrics metrics);

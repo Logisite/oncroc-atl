@@ -300,6 +300,13 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1pushOpacity(JNIEnv *en
 	gtk_snapshot_push_opacity(((GtkSnapshot *)_PTR(snapshot_ptr)), alpha);
 }
 
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1pushBlur(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jfloat radius)
+{
+	(void)env;
+	(void)this_class;
+	gtk_snapshot_push_blur(GTK_SNAPSHOT(_PTR(snapshot_ptr)), radius);
+}
+
 JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1push_1xfermode(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jint mode)
 {
 	GtkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));

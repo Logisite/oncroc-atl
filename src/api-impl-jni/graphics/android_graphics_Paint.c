@@ -171,6 +171,25 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1color_1matrix(JN
 	(*env)->ReleaseFloatArrayElements(env, matrix_array, m, JNI_ABORT);
 }
 
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1dash(JNIEnv *env, jclass clazz, jlong paint_ptr, jfloatArray intervals_array, jfloat phase)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	jsize count = (*env)->GetArrayLength(env, intervals_array);
+	jfloat *intervals = (*env)->GetFloatArrayElements(env, intervals_array, NULL);
+
+	gsk_stroke_set_dash(paint->gsk_stroke, intervals, count);
+	gsk_stroke_set_dash_offset(paint->gsk_stroke, phase);
+	(*env)->ReleaseFloatArrayElements(env, intervals_array, intervals, JNI_ABORT);
+}
+
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1clear_1dash(JNIEnv *env, jclass clazz, jlong paint_ptr)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+
+	gsk_stroke_set_dash(paint->gsk_stroke, NULL, 0);
+	gsk_stroke_set_dash_offset(paint->gsk_stroke, 0);
+}
+
 extern GtkWidget *window;
 
 JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1get_1text_1bounds(JNIEnv *env, jclass clazz, jlong paint_ptr, jstring text_ptr, jobject bounds)

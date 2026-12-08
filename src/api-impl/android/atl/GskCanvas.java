@@ -176,18 +176,24 @@ public class GskCanvas extends RecordingCanvas {
 	@Override
 	public void drawPath(Path path, Paint paint) {
 		if (path != null) {
-			boolean pushed = push_xfermode(paint);
+			boolean xfer = push_xfermode(paint);
+			boolean blur = push_blur(paint);
 			native_drawPath(snapshot, path.getGskPath(), path.getFillType().fill_rule, paint != null ? paint.paint : default_paint.paint);
-			if (pushed)
+			if (blur)
+				native_pop(snapshot, 1);
+			if (xfer)
 				native_pop(snapshot, 1);
 		}
 	}
 
 	@Override
 	public void drawRect(float left, float top, float right, float bottom, Paint paint) {
-		boolean pushed = push_xfermode(paint);
+		boolean xfer = push_xfermode(paint);
+		boolean blur = push_blur(paint);
 		native_drawRect(snapshot, left, top, right, bottom, paint != null ? paint.paint : default_paint.paint);
-		if (pushed)
+		if (blur)
+			native_pop(snapshot, 1);
+		if (xfer)
 			native_pop(snapshot, 1);
 	}
 
@@ -214,9 +220,12 @@ public class GskCanvas extends RecordingCanvas {
 
 	@Override
 	public void drawRoundRect(float left, float top, float right, float bottom, float rx, float ry, Paint paint) {
-		boolean pushed = push_xfermode(paint);
+		boolean xfer = push_xfermode(paint);
+		boolean blur = push_blur(paint);
 		native_drawRoundRect(snapshot, left, top, right, bottom, rx, ry, paint != null ? paint.paint : default_paint.paint);
-		if (pushed)
+		if (blur)
+			native_pop(snapshot, 1);
+		if (xfer)
 			native_pop(snapshot, 1);
 	}
 
@@ -241,6 +250,21 @@ public class GskCanvas extends RecordingCanvas {
 		 * display-list child tracking in RenderNode.start()
 		 * still sees it and patch updates keep working. */
 		drawRenderNode(node.getViewNode());
+	}
+
+	private boolean push_blur(Paint paint) {
+		if (paint == null)
+			return false;
+		MaskFilter filter = paint.getMaskFilter();
+		if (!(filter instanceof BlurMaskFilter))
+			return false;
+		float radius = ((BlurMaskFilter)filter).getRadius();
+		if (radius <= 0)
+			return false;
+		/* Android's BlurMaskFilter radius is not a sigma; it converts
+		 * as radius * 0.57735 + 0.5, and GSK blurs by sigma. */
+		native_pushBlur(snapshot, radius * 0.57735f + 0.5f);
+		return true;
 	}
 
 	private boolean push_xfermode(Paint paint) {
@@ -271,6 +295,7 @@ public class GskCanvas extends RecordingCanvas {
 	protected native void native_clipPathDifference(long snapshot, long path, int fill_rule);
 	protected native void native_pushOpacity(long snapshot, float alpha);
 	protected native boolean native_push_xfermode(long snapshot, int mode);
+	protected native void native_pushBlur(long snapshot, float radius);
 	protected native void native_pop(long snapshot, int pop_count);
 	protected native void native_drawRenderNode(long snapshot, long render_node);
 }
