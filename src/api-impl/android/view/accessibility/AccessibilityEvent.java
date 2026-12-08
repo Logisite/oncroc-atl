@@ -1,14 +1,17 @@
 package android.view.accessibility;
 
+import android.os.Parcel;
 import android.os.SystemClock;
 import android.view.View;
 import java.util.ArrayList;
 import java.util.List;
 
-/* Record of something happening in an app's UI, delivered
- * to accessibility services. Recycle semantics follow
- * AOSP: after recycle() the event is unusable. */
-public class AccessibilityEvent implements android.os.Parcelable {
+/* Accessibility event: an AccessibilityRecord plus the
+ * event-specific fields (type, time, package, action and
+ * change flags). The record split matters beyond tidiness:
+ * framework and Compose code casts events to records, so
+ * the hierarchy must match Android exactly. */
+public final class AccessibilityEvent extends AccessibilityRecord implements android.os.Parcelable {
 
 	public static final int TYPE_VIEW_CLICKED = 0x00000001;
 	public static final int TYPE_VIEW_LONG_CLICKED = 0x00000002;
@@ -58,37 +61,61 @@ public class AccessibilityEvent implements android.os.Parcelable {
 	public static final int CONTENT_CHANGE_TYPE_EXPANDED = 16384;
 	public static final int CONTENT_CHANGE_TYPE_SUPPLEMENTAL_DESCRIPTION = 32768;
 
+	public static final int WINDOWS_CHANGE_ADDED = 1;
+	public static final int WINDOWS_CHANGE_REMOVED = 2;
+	public static final int WINDOWS_CHANGE_TITLE = 4;
+	public static final int WINDOWS_CHANGE_BOUNDS = 8;
+	public static final int WINDOWS_CHANGE_LAYER = 16;
+	public static final int WINDOWS_CHANGE_ACTIVE = 32;
+	public static final int WINDOWS_CHANGE_FOCUSED = 64;
+	public static final int WINDOWS_CHANGE_ACCESSIBILITY_FOCUSED = 128;
+	public static final int WINDOWS_CHANGE_PARENT = 256;
+	public static final int WINDOWS_CHANGE_CHILDREN = 512;
+	public static final int WINDOWS_CHANGE_PIP = 1024;
+
+	public static final int SPEECH_STATE_SPEAKING_START = 1;
+	public static final int SPEECH_STATE_SPEAKING_END = 2;
+	public static final int SPEECH_STATE_LISTENING_START = 4;
+	public static final int SPEECH_STATE_LISTENING_END = 8;
+
 	public static final int MAX_TEXT_LENGTH = 500;
 	public static final int INVALID_POSITION = -1;
 
 	private int eventType;
-	private AccessibilityNodeInfo source;
-	private final List<CharSequence> text = new ArrayList<CharSequence>();
-	private CharSequence className;
-	private CharSequence contentDescription;
 	private CharSequence packageName;
-	private int itemCount = -1;
-	private int currentItemIndex = -1;
-	private int fromIndex = -1;
-	private int toIndex = -1;
 	private int action;
-	private int scrollX;
-	private int scrollY;
-	private int removedCount;
-	private int addedCount;
 	private long eventTime;
-	private int windowId = -1;
-	private boolean checked;
-	private boolean enabled = true;
-	private boolean password;
-	private boolean fullScreen;
-	private CharSequence beforeText;
 	private int contentChangeTypes;
 	private boolean importantForAccessibility = true;
-	private boolean recycled;
+	private int movementGranularity;
+	private int windowChanges;
+	private int speechStateChangeTypes;
+	private boolean accessibilityDataSensitive;
+	private final List<AccessibilityRecord> records = new ArrayList<AccessibilityRecord>();
 
 	public AccessibilityEvent() {
 		eventTime = SystemClock.elapsedRealtime();
+	}
+
+	public AccessibilityEvent(AccessibilityEvent event) {
+		super(event);
+		if (event == null)
+			return;
+		eventType = event.eventType;
+		packageName = event.packageName;
+		action = event.action;
+		eventTime = event.eventTime;
+		contentChangeTypes = event.contentChangeTypes;
+		importantForAccessibility = event.importantForAccessibility;
+		movementGranularity = event.movementGranularity;
+		windowChanges = event.windowChanges;
+		speechStateChangeTypes = event.speechStateChangeTypes;
+		accessibilityDataSensitive = event.accessibilityDataSensitive;
+		records.addAll(event.records);
+	}
+
+	public AccessibilityEvent(int eventType) {
+		this.eventType = eventType;
 	}
 
 	public static AccessibilityEvent obtain() {
@@ -98,32 +125,7 @@ public class AccessibilityEvent implements android.os.Parcelable {
 	public static AccessibilityEvent obtain(AccessibilityEvent event) {
 		if (event == null)
 			return null;
-		AccessibilityEvent copy = new AccessibilityEvent();
-		copy.eventType = event.eventType;
-		copy.source = event.source;
-		copy.text.addAll(event.text);
-		copy.className = event.className;
-		copy.contentDescription = event.contentDescription;
-		copy.packageName = event.packageName;
-		copy.itemCount = event.itemCount;
-		copy.currentItemIndex = event.currentItemIndex;
-		copy.fromIndex = event.fromIndex;
-		copy.toIndex = event.toIndex;
-		copy.action = event.action;
-		copy.scrollX = event.scrollX;
-		copy.scrollY = event.scrollY;
-		copy.removedCount = event.removedCount;
-		copy.addedCount = event.addedCount;
-		copy.eventTime = event.eventTime;
-		copy.windowId = event.windowId;
-		copy.checked = event.checked;
-		copy.enabled = event.enabled;
-		copy.password = event.password;
-		copy.fullScreen = event.fullScreen;
-		copy.beforeText = event.beforeText;
-		copy.contentChangeTypes = event.contentChangeTypes;
-		copy.importantForAccessibility = event.importantForAccessibility;
-		return copy;
+		return new AccessibilityEvent(event);
 	}
 
 	public static AccessibilityEvent obtain(int eventType) {
@@ -138,13 +140,9 @@ public class AccessibilityEvent implements android.os.Parcelable {
 		return event;
 	}
 
-	private void checkNotRecycled() {
-		if (recycled)
-			throw new IllegalStateException("This AccessibilityEvent already has been recycled.");
-	}
-
+	@Override
 	public void recycle() {
-		recycled = true;
+		super.recycle();
 	}
 
 	/** @deprecated No pooling exists in ATL; kept for source compatibility. */
@@ -171,189 +169,11 @@ public class AccessibilityEvent implements android.os.Parcelable {
 		this.eventTime = eventTime;
 	}
 
-	public AccessibilityNodeInfo getSource() {
-		checkNotRecycled();
-		return source;
-	}
-
+	@Override
 	public void setSource(View source) {
-		checkNotRecycled();
-		this.source = source != null ? AccessibilityNodeInfo.obtain(source) : null;
-		if (this.source != null) {
-			className = this.source.getClassName();
+		super.setSource(source);
+		if (this.source != null)
 			packageName = this.source.getPackageName();
-			windowId = this.source.getWindowId();
-		}
-	}
-
-	public void setSource(AccessibilityNodeInfo source) {
-		checkNotRecycled();
-		this.source = source;
-		if (source != null) {
-			className = source.getClassName();
-			packageName = source.getPackageName();
-			windowId = source.getWindowId();
-		}
-	}
-
-	public int getWindowId() {
-		checkNotRecycled();
-		return windowId;
-	}
-
-	public void setWindowId(int windowId) {
-		checkNotRecycled();
-		this.windowId = windowId;
-	}
-
-	public boolean isChecked() {
-		checkNotRecycled();
-		return checked;
-	}
-
-	public void setChecked(boolean checked) {
-		checkNotRecycled();
-		this.checked = checked;
-	}
-
-	public boolean isEnabled() {
-		checkNotRecycled();
-		return enabled;
-	}
-
-	public void setEnabled(boolean enabled) {
-		checkNotRecycled();
-		this.enabled = enabled;
-	}
-
-	public boolean isPassword() {
-		checkNotRecycled();
-		return password;
-	}
-
-	public void setPassword(boolean password) {
-		checkNotRecycled();
-		this.password = password;
-	}
-
-	public boolean isFullScreen() {
-		checkNotRecycled();
-		return fullScreen;
-	}
-
-	public void setFullScreen(boolean fullScreen) {
-		checkNotRecycled();
-		this.fullScreen = fullScreen;
-	}
-
-	public int getItemCount() {
-		checkNotRecycled();
-		return itemCount;
-	}
-
-	public void setItemCount(int itemCount) {
-		checkNotRecycled();
-		this.itemCount = itemCount;
-	}
-
-	public int getCurrentItemIndex() {
-		checkNotRecycled();
-		return currentItemIndex;
-	}
-
-	public void setCurrentItemIndex(int currentItemIndex) {
-		checkNotRecycled();
-		this.currentItemIndex = currentItemIndex;
-	}
-
-	public int getFromIndex() {
-		checkNotRecycled();
-		return fromIndex;
-	}
-
-	public void setFromIndex(int fromIndex) {
-		checkNotRecycled();
-		this.fromIndex = fromIndex;
-	}
-
-	public int getToIndex() {
-		checkNotRecycled();
-		return toIndex;
-	}
-
-	public void setToIndex(int toIndex) {
-		checkNotRecycled();
-		this.toIndex = toIndex;
-	}
-
-	public int getAction() {
-		checkNotRecycled();
-		return action;
-	}
-
-	public void setAction(int action) {
-		checkNotRecycled();
-		this.action = action;
-	}
-
-	public int getScrollX() {
-		checkNotRecycled();
-		return scrollX;
-	}
-
-	public void setScrollX(int scrollX) {
-		checkNotRecycled();
-		this.scrollX = scrollX;
-	}
-
-	public int getScrollY() {
-		checkNotRecycled();
-		return scrollY;
-	}
-
-	public void setScrollY(int scrollY) {
-		checkNotRecycled();
-		this.scrollY = scrollY;
-	}
-
-	public int getRemovedCount() {
-		checkNotRecycled();
-		return removedCount;
-	}
-
-	public void setRemovedCount(int removedCount) {
-		checkNotRecycled();
-		this.removedCount = removedCount;
-	}
-
-	public int getAddedCount() {
-		checkNotRecycled();
-		return addedCount;
-	}
-
-	public void setAddedCount(int addedCount) {
-		checkNotRecycled();
-		this.addedCount = addedCount;
-	}
-
-	public CharSequence getClassName() {
-		checkNotRecycled();
-		return className;
-	}
-
-	public void setClassName(CharSequence className) {
-		checkNotRecycled();
-		this.className = className;
-	}
-
-	public CharSequence getContentDescription() {
-		checkNotRecycled();
-		return contentDescription;
-	}
-
-	public void setContentDescription(CharSequence contentDescription) {
-		checkNotRecycled();
-		this.contentDescription = contentDescription;
 	}
 
 	public CharSequence getPackageName() {
@@ -366,14 +186,14 @@ public class AccessibilityEvent implements android.os.Parcelable {
 		this.packageName = packageName;
 	}
 
-	public CharSequence getBeforeText() {
+	public int getAction() {
 		checkNotRecycled();
-		return beforeText;
+		return action;
 	}
 
-	public void setBeforeText(CharSequence beforeText) {
+	public void setAction(int action) {
 		checkNotRecycled();
-		this.beforeText = beforeText;
+		this.action = action;
 	}
 
 	public int getContentChangeTypes() {
@@ -396,14 +216,120 @@ public class AccessibilityEvent implements android.os.Parcelable {
 		this.importantForAccessibility = importantForAccessibility;
 	}
 
-	public List<CharSequence> getText() {
+	public int getMovementGranularity() {
 		checkNotRecycled();
-		return text;
+		return movementGranularity;
+	}
+
+	public void setMovementGranularity(int movementGranularity) {
+		checkNotRecycled();
+		this.movementGranularity = movementGranularity;
+	}
+
+	public int getWindowChanges() {
+		checkNotRecycled();
+		return windowChanges;
+	}
+
+	public int getSpeechStateChangeTypes() {
+		checkNotRecycled();
+		return speechStateChangeTypes;
+	}
+
+	public void setSpeechStateChangeTypes(int speechStateChangeTypes) {
+		checkNotRecycled();
+		this.speechStateChangeTypes = speechStateChangeTypes;
+	}
+
+	public boolean isAccessibilityDataSensitive() {
+		checkNotRecycled();
+		return accessibilityDataSensitive;
+	}
+
+	public void setAccessibilityDataSensitive(boolean sensitive) {
+		checkNotRecycled();
+		this.accessibilityDataSensitive = sensitive;
+	}
+
+	public void appendRecord(AccessibilityRecord record) {
+		checkNotRecycled();
+		records.add(record);
+	}
+
+	public AccessibilityRecord getRecord(int index) {
+		checkNotRecycled();
+		return records.get(index);
+	}
+
+	public int getRecordCount() {
+		checkNotRecycled();
+		return records.size();
 	}
 
 	public void appendText(CharSequence text) {
 		checkNotRecycled();
 		this.text.add(text);
+	}
+
+	public static String eventTypeToString(int eventType) {
+		switch (eventType) {
+			case TYPE_VIEW_CLICKED:
+				return "TYPE_VIEW_CLICKED";
+			case TYPE_VIEW_LONG_CLICKED:
+				return "TYPE_VIEW_LONG_CLICKED";
+			case TYPE_VIEW_SELECTED:
+				return "TYPE_VIEW_SELECTED";
+			case TYPE_VIEW_FOCUSED:
+				return "TYPE_VIEW_FOCUSED";
+			case TYPE_VIEW_TEXT_CHANGED:
+				return "TYPE_VIEW_TEXT_CHANGED";
+			case TYPE_WINDOW_STATE_CHANGED:
+				return "TYPE_WINDOW_STATE_CHANGED";
+			case TYPE_NOTIFICATION_STATE_CHANGED:
+				return "TYPE_NOTIFICATION_STATE_CHANGED";
+			case TYPE_VIEW_HOVER_ENTER:
+				return "TYPE_VIEW_HOVER_ENTER";
+			case TYPE_VIEW_HOVER_EXIT:
+				return "TYPE_VIEW_HOVER_EXIT";
+			case TYPE_TOUCH_EXPLORATION_GESTURE_START:
+				return "TYPE_TOUCH_EXPLORATION_GESTURE_START";
+			case TYPE_TOUCH_EXPLORATION_GESTURE_END:
+				return "TYPE_TOUCH_EXPLORATION_GESTURE_END";
+			case TYPE_WINDOW_CONTENT_CHANGED:
+				return "TYPE_WINDOW_CONTENT_CHANGED";
+			case TYPE_VIEW_SCROLLED:
+				return "TYPE_VIEW_SCROLLED";
+			case TYPE_VIEW_TEXT_SELECTION_CHANGED:
+				return "TYPE_VIEW_TEXT_SELECTION_CHANGED";
+			case TYPE_ANNOUNCEMENT:
+				return "TYPE_ANNOUNCEMENT";
+			case TYPE_VIEW_ACCESSIBILITY_FOCUSED:
+				return "TYPE_VIEW_ACCESSIBILITY_FOCUSED";
+			case TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED:
+				return "TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED";
+			case TYPE_VIEW_TEXT_TRAVERSED_AT_MOVEMENT_GRANULARITY:
+				return "TYPE_VIEW_TEXT_TRAVERSED_AT_MOVEMENT_GRANULARITY";
+			case TYPE_GESTURE_DETECTION_START:
+				return "TYPE_GESTURE_DETECTION_START";
+			case TYPE_GESTURE_DETECTION_END:
+				return "TYPE_GESTURE_DETECTION_END";
+			case TYPE_TOUCH_INTERACTION_START:
+				return "TYPE_TOUCH_INTERACTION_START";
+			case TYPE_TOUCH_INTERACTION_END:
+				return "TYPE_TOUCH_INTERACTION_END";
+			case TYPE_WINDOWS_CHANGED:
+				return "TYPE_WINDOWS_CHANGED";
+			case TYPE_VIEW_CONTEXT_CLICKED:
+				return "TYPE_VIEW_CONTEXT_CLICKED";
+			case TYPE_ASSIST_READING_CONTEXT:
+				return "TYPE_ASSIST_READING_CONTEXT";
+			case TYPE_SPEECH_STATE_CHANGE:
+				return "TYPE_SPEECH_STATE_CHANGE";
+			case TYPE_VIEW_TARGETED_BY_SCROLL:
+				return "TYPE_VIEW_TARGETED_BY_SCROLL";
+			default:
+				return "UNKNOWN[" + eventType + "]";
+		}
 	}
 
 	@Override
@@ -418,7 +344,7 @@ public class AccessibilityEvent implements android.os.Parcelable {
 	}
 
 	@Override
-	public void writeToParcel(android.os.Parcel out, int flags) {
+	public void writeToParcel(Parcel out, int flags) {
 		out.writeInt(eventType);
 		out.writeString(className != null ? className.toString() : null);
 		out.writeString(packageName != null ? packageName.toString() : null);
@@ -430,4 +356,31 @@ public class AccessibilityEvent implements android.os.Parcelable {
 		out.writeLong(eventTime);
 		out.writeInt(windowId);
 	}
+
+	public void initFromParcel(Parcel in) {
+		eventType = in.readInt();
+		className = in.readString();
+		packageName = in.readString();
+		text.clear();
+		int textCount = in.readInt();
+		for (int i = 0; i < textCount; i++)
+			text.add(in.readString());
+		itemCount = in.readInt();
+		currentItemIndex = in.readInt();
+		eventTime = in.readLong();
+		windowId = in.readInt();
+	}
+
+	public static final android.os.Parcelable.Creator<AccessibilityEvent> CREATOR =
+		new android.os.Parcelable.Creator<AccessibilityEvent>() {
+			public AccessibilityEvent createFromParcel(Parcel in) {
+				AccessibilityEvent event = new AccessibilityEvent();
+				event.initFromParcel(in);
+				return event;
+			}
+
+			public AccessibilityEvent[] newArray(int size) {
+				return new AccessibilityEvent[size];
+			}
+		};
 }
