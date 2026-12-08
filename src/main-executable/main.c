@@ -24,6 +24,8 @@
 #include <stdio.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <limits.h>
+#include <unistd.h>
 
 #ifndef DEFFILEMODE
 	#define DEFFILEMODE (S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH) /* 0666*/
@@ -1200,6 +1202,51 @@ int main(int argc, char **argv)
 	// locale on android is always either C or C.UTF-8, and some apps might unbeknownst to them depend on that
 	// for correct functionality
 	setenv("LC_ALL", "C.UTF-8", 1);
+
+	/* TLS trust roots: the wolfSSL trust manager looks under
+	 * $ANDROID_ROOT/etc/security/cacerts (AndroidCAStore).
+	 * Derive ANDROID_ROOT from this executable's install
+	 * prefix when unset, and link the host CA directory
+	 * there when missing, or every certificate verification
+	 * fails against an empty store. */
+	if (!getenv("ANDROID_ROOT")) {
+		char exe_path[PATH_MAX];
+		ssize_t exe_len = readlink("/proc/self/exe", exe_path, sizeof(exe_path) - 1);
+
+		if (exe_len > 0) {
+			char *bin_dir;
+			char *root_dir;
+
+			exe_path[exe_len] = '\0';
+			bin_dir = dirname(exe_path);
+			root_dir = dirname(bin_dir);
+			setenv("ANDROID_ROOT", root_dir, 0);
+		}
+	}
+	{
+		const char *android_root = getenv("ANDROID_ROOT");
+
+		if (android_root) {
+			char *cacerts_path = g_strdup_printf("%s/etc/security/cacerts", android_root);
+			struct stat st;
+
+			if (stat(cacerts_path, &st) != 0) {
+				const char *candidates[] = { "/etc/pki/tls/certs", "/etc/ssl/certs", NULL };
+				char *security_dir = g_strdup_printf("%s/etc/security", android_root);
+				int i;
+
+				g_mkdir_with_parents(security_dir, 0755);
+				for (i = 0; candidates[i]; i++) {
+					if (stat(candidates[i], &st) == 0) {
+						symlink(candidates[i], cacerts_path);
+						break;
+					}
+				}
+				g_free(security_dir);
+			}
+			g_free(cacerts_path);
+		}
+	}
 
 	libc_bio_set_apply_path_overrides_func(apply_path_overrides);
 
