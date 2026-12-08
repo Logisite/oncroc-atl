@@ -224,7 +224,14 @@ public class RenderNode {
 		float old_height = height;
 		width = right - left;
 		height = bottom - top;
-		return old_width != width || old_height != height || setTranslationX(left) || setTranslationY(top);
+		// Evaluate every setter unconditionally: with || the
+		// translation setters are skipped whenever the size
+		// changed, leaving the node at the origin forever
+		// when no later layout pass repositions it.
+		boolean changed = old_width != width || old_height != height;
+		changed |= setTranslationX(left);
+		changed |= setTranslationY(top);
+		return changed;
 	}
 
 	public boolean offsetLeftAndRight(int offset) {
@@ -265,7 +272,7 @@ public class RenderNode {
 	}
 
 	public boolean setOutline(Outline outline) {
-		boolean changed = Objects.equals(this.outline, outline);
+		boolean changed = !Objects.equals(this.outline, outline);
 		if (changed && transformed_node != 0) {
 			nativeUnref(transformed_node);
 			transformed_node = 0;
