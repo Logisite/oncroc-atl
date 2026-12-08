@@ -1,8 +1,17 @@
 package android.location;
 
 import android.annotation.FloatRange;
+import android.os.Bundle;
+import android.os.Parcel;
+import android.os.Parcelable;
+import android.os.SystemClock;
+import android.util.Printer;
 
-public class Location {
+public class Location implements Parcelable {
+
+	public static final int FORMAT_DEGREES = 0;
+	public static final int FORMAT_MINUTES = 1;
+	public static final int FORMAT_SECONDS = 2;
 
 	private double latitude;
 	private double longitude;
@@ -11,8 +20,35 @@ public class Location {
 	private double speed;
 	private double bearing;
 	private long timestamp;
+	private String provider;
+	private float speedAccuracy;
+	private boolean hasSpeedAccuracy;
+	private float bearingAccuracy;
+	private boolean hasBearingAccuracy;
+	private float verticalAccuracy;
+	private boolean hasVerticalAccuracy;
+	private double mslAltitude;
+	private boolean hasMslAltitude;
+	private float mslAltitudeAccuracy;
+	private boolean hasMslAltitudeAccuracy;
+	private long elapsedRealtimeNanos;
+	private double elapsedRealtimeUncertaintyNanos;
+	private boolean hasElapsedRealtimeUncertaintyNanos;
+	private Bundle extras;
+	private int satellites;
+	private boolean hasSatellites;
+	private boolean mock;
+	private boolean latSet;
+	private boolean lonSet;
 
-	public Location(String provider) {}
+	public Location(String provider) {
+		this.provider = provider;
+		elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos();
+	}
+
+	public Location(Location location) {
+		reset(location);
+	}
 
 	/* for internal use */
 	public Location(double latitude,
@@ -29,6 +65,9 @@ public class Location {
 		this.speed = speed;
 		this.bearing = bearing;
 		this.timestamp = timestamp;
+		latSet = true;
+		lonSet = true;
+		elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos();
 	}
 
 	public double getLatitude() {
@@ -37,6 +76,7 @@ public class Location {
 
 	public void setLatitude(double latitude) {
 		this.latitude = latitude;
+		latSet = true;
 	}
 
 	public double getLongitude() {
@@ -45,6 +85,7 @@ public class Location {
 
 	public void setLongitude(double longitude) {
 		this.longitude = longitude;
+		lonSet = true;
 	}
 
 	public boolean hasAltitude() {
@@ -88,8 +129,448 @@ public class Location {
 	}
 
 	public String getProvider() {
-		return "fused";
+		return provider;
 	}
+
+	public void setProvider(String provider) {
+		this.provider = provider;
+	}
+
+	public void setTime(long time) {
+		timestamp = time;
+	}
+
+	public void setSpeed(float speed) {
+		this.speed = speed;
+	}
+
+	public void setBearing(float bearing) {
+		this.bearing = bearing;
+	}
+
+	public void setAltitude(double altitude) {
+		this.altitude = altitude;
+	}
+
+	public boolean isComplete() {
+		return latSet && lonSet;
+	}
+
+	public boolean isMock() {
+		return mock;
+	}
+
+	public boolean isFromMockProvider() {
+		return mock;
+	}
+
+	void setMock(boolean mock) {
+		this.mock = mock;
+	}
+
+	public void removeAltitude() {
+		altitude = -Double.MAX_VALUE;
+	}
+
+	public void removeAccuracy() {
+		accuracy = -1;
+	}
+
+	public void removeSpeed() {
+		speed = -1;
+	}
+
+	public void removeBearing() {
+		bearing = -1;
+	}
+
+	public float getSpeedAccuracyMetersPerSecond() {
+		return speedAccuracy;
+	}
+
+	public boolean hasSpeedAccuracy() {
+		return hasSpeedAccuracy;
+	}
+
+	public void setSpeedAccuracyMetersPerSecond(float accuracy) {
+		speedAccuracy = accuracy;
+		hasSpeedAccuracy = true;
+	}
+
+	public void removeSpeedAccuracy() {
+		hasSpeedAccuracy = false;
+		speedAccuracy = 0;
+	}
+
+	public float getBearingAccuracyDegrees() {
+		return bearingAccuracy;
+	}
+
+	public boolean hasBearingAccuracy() {
+		return hasBearingAccuracy;
+	}
+
+	public void setBearingAccuracyDegrees(float accuracy) {
+		bearingAccuracy = accuracy;
+		hasBearingAccuracy = true;
+	}
+
+	public void removeBearingAccuracy() {
+		hasBearingAccuracy = false;
+		bearingAccuracy = 0;
+	}
+
+	public float getVerticalAccuracyMeters() {
+		return verticalAccuracy;
+	}
+
+	public boolean hasVerticalAccuracy() {
+		return hasVerticalAccuracy;
+	}
+
+	public void setVerticalAccuracyMeters(float accuracy) {
+		verticalAccuracy = accuracy;
+		hasVerticalAccuracy = true;
+	}
+
+	public void removeVerticalAccuracy() {
+		hasVerticalAccuracy = false;
+		verticalAccuracy = 0;
+	}
+
+	public double getMslAltitudeMeters() {
+		return mslAltitude;
+	}
+
+	public boolean hasMslAltitude() {
+		return hasMslAltitude;
+	}
+
+	public void setMslAltitudeMeters(double altitude) {
+		mslAltitude = altitude;
+		hasMslAltitude = true;
+	}
+
+	public void removeMslAltitude() {
+		hasMslAltitude = false;
+		mslAltitude = 0;
+	}
+
+	public float getMslAltitudeAccuracyMeters() {
+		return mslAltitudeAccuracy;
+	}
+
+	public boolean hasMslAltitudeAccuracy() {
+		return hasMslAltitudeAccuracy;
+	}
+
+	public void setMslAltitudeAccuracyMeters(float accuracy) {
+		mslAltitudeAccuracy = accuracy;
+		hasMslAltitudeAccuracy = true;
+	}
+
+	public void removeMslAltitudeAccuracy() {
+		hasMslAltitudeAccuracy = false;
+		mslAltitudeAccuracy = 0;
+	}
+
+	public long getElapsedRealtimeNanos() {
+		return elapsedRealtimeNanos;
+	}
+
+	public void setElapsedRealtimeNanos(long elapsedRealtimeNanos) {
+		this.elapsedRealtimeNanos = elapsedRealtimeNanos;
+	}
+
+	public long getElapsedRealtimeMillis() {
+		return elapsedRealtimeNanos / 1000000L;
+	}
+
+	public long getElapsedRealtimeAgeMillis() {
+		return getElapsedRealtimeAgeMillis(SystemClock.elapsedRealtimeNanos());
+	}
+
+	public long getElapsedRealtimeAgeMillis(long currentElapsedRealtimeNanos) {
+		return (currentElapsedRealtimeNanos - elapsedRealtimeNanos) / 1000000L;
+	}
+
+	public double getElapsedRealtimeUncertaintyNanos() {
+		return elapsedRealtimeUncertaintyNanos;
+	}
+
+	public boolean hasElapsedRealtimeUncertaintyNanos() {
+		return hasElapsedRealtimeUncertaintyNanos;
+	}
+
+	public void setElapsedRealtimeUncertaintyNanos(double uncertaintyNanos) {
+		elapsedRealtimeUncertaintyNanos = uncertaintyNanos;
+		hasElapsedRealtimeUncertaintyNanos = true;
+	}
+
+	public void removeElapsedRealtimeUncertaintyNanos() {
+		hasElapsedRealtimeUncertaintyNanos = false;
+		elapsedRealtimeUncertaintyNanos = 0;
+	}
+
+	public Bundle getExtras() {
+		if (extras == null)
+			extras = new Bundle();
+		return extras;
+	}
+
+	public void setExtras(Bundle extras) {
+		this.extras = extras;
+	}
+
+	public int getSatellites() {
+		return satellites;
+	}
+
+	public boolean hasSatellites() {
+		return hasSatellites;
+	}
+
+	void setSatellites(int satellites) {
+		this.satellites = satellites;
+		hasSatellites = true;
+	}
+
+	public void reset(Location location) {
+		latitude = location.latitude;
+		longitude = location.longitude;
+		altitude = location.altitude;
+		accuracy = location.accuracy;
+		speed = location.speed;
+		bearing = location.bearing;
+		timestamp = location.timestamp;
+		provider = location.provider;
+		speedAccuracy = location.speedAccuracy;
+		hasSpeedAccuracy = location.hasSpeedAccuracy;
+		bearingAccuracy = location.bearingAccuracy;
+		hasBearingAccuracy = location.hasBearingAccuracy;
+		verticalAccuracy = location.verticalAccuracy;
+		hasVerticalAccuracy = location.hasVerticalAccuracy;
+		mslAltitude = location.mslAltitude;
+		hasMslAltitude = location.hasMslAltitude;
+		mslAltitudeAccuracy = location.mslAltitudeAccuracy;
+		hasMslAltitudeAccuracy = location.hasMslAltitudeAccuracy;
+		elapsedRealtimeNanos = location.elapsedRealtimeNanos;
+		elapsedRealtimeUncertaintyNanos = location.elapsedRealtimeUncertaintyNanos;
+		hasElapsedRealtimeUncertaintyNanos = location.hasElapsedRealtimeUncertaintyNanos;
+		extras = location.extras;
+		satellites = location.satellites;
+		hasSatellites = location.hasSatellites;
+		mock = location.mock;
+		latSet = location.latSet;
+		lonSet = location.lonSet;
+	}
+
+	public float distanceTo(Location destLocation) {
+		float[] results = new float[1];
+		distanceBetween(latitude, longitude, destLocation.latitude, destLocation.longitude, results);
+		return results[0];
+	}
+
+	public float bearingTo(Location destLocation) {
+		float[] results = new float[2];
+		distanceBetween(latitude, longitude, destLocation.latitude, destLocation.longitude, results);
+		return results[1];
+	}
+
+	public static String convert(double coordinate, int outputType) {
+		if (coordinate < 0) {
+			return "-" + convert(Math.abs(coordinate), outputType);
+		}
+		final String[] symbol = {"\u00b0", "\u2032", "\u2033"};
+		if (outputType < FORMAT_DEGREES || outputType > FORMAT_SECONDS)
+			throw new IllegalArgumentException("outputType is not one of FORMAT_DEGREES, FORMAT_MINUTES or FORMAT_SECONDS");
+		int degrees = (int) Math.floor(coordinate);
+		double minutesDecimal = (coordinate - degrees) * 60.0;
+		int minutes = (int) Math.floor(minutesDecimal);
+		double seconds = (minutesDecimal - minutes) * 60.0;
+		StringBuilder builder = new StringBuilder();
+		builder.append(degrees).append(symbol[0]);
+		if (outputType >= FORMAT_MINUTES) {
+			builder.append(minutes).append(symbol[1]);
+			if (outputType >= FORMAT_SECONDS) {
+				long secondsRounded = Math.round(seconds * 1000.0);
+				builder.append(secondsRounded / 1000).append('.');
+				long millis = secondsRounded % 1000;
+				if (millis < 100)
+					builder.append('0');
+				if (millis < 10)
+					builder.append('0');
+				builder.append(millis).append(symbol[2]);
+			}
+		}
+		return builder.toString();
+	}
+
+	public static double convert(String coordinate) {
+		if (coordinate == null || coordinate.isEmpty())
+			throw new IllegalArgumentException("coordinate is empty");
+		boolean negative = coordinate.startsWith("-");
+		String value = negative ? coordinate.substring(1) : coordinate;
+		double result = 0;
+		int degreeEnd = value.indexOf('\u00b0');
+		int minuteEnd = value.indexOf('\u2032');
+		int secondEnd = value.indexOf('\u2033');
+		try {
+			if (secondEnd > 0) {
+				double seconds = Double.parseDouble(value.substring(minuteEnd + 1, secondEnd));
+				result += seconds / 3600.0;
+			}
+			if (minuteEnd > 0) {
+				double minutes = Double.parseDouble(value.substring(degreeEnd + 1, minuteEnd));
+				result += minutes / 60.0;
+			}
+			if (degreeEnd > 0) {
+				result += Double.parseDouble(value.substring(0, degreeEnd));
+			} else if (minuteEnd < 0 && secondEnd < 0) {
+				result = Double.parseDouble(value);
+			}
+		} catch (NumberFormatException e) {
+			throw new IllegalArgumentException("convert: invalid coordinate", e);
+		}
+		return negative ? -result : result;
+	}
+
+	public void dump(Printer printer, String prefix) {
+		if (printer == null)
+			return;
+		printer.println(prefix + this);
+		printer.println(prefix + "  Provider: " + provider);
+		printer.println(prefix + "  Time: " + timestamp + " Elapsed: " + elapsedRealtimeNanos);
+		if (hasAccuracy())
+			printer.println(prefix + "  Accuracy: " + accuracy);
+	}
+
+	@Override
+	public boolean equals(Object other) {
+		if (this == other)
+			return true;
+		if (!(other instanceof Location))
+			return false;
+		Location that = (Location) other;
+		if (timestamp != that.timestamp)
+			return false;
+		if (provider == null ? that.provider != null : !provider.equals(that.provider))
+			return false;
+		return latitude == that.latitude && longitude == that.longitude;
+	}
+
+	@Override
+	public int hashCode() {
+		int result = provider != null ? provider.hashCode() : 0;
+		result = result * 31 + (int) (timestamp ^ (timestamp >>> 32));
+		long bits = Double.doubleToLongBits(latitude);
+		result = result * 31 + (int) (bits ^ (bits >>> 32));
+		bits = Double.doubleToLongBits(longitude);
+		return result * 31 + (int) (bits ^ (bits >>> 32));
+	}
+
+	@Override
+	public String toString() {
+		StringBuilder builder = new StringBuilder("Location[");
+		builder.append(provider != null ? provider : "no provider");
+		builder.append(' ').append(latitude).append(',').append(longitude);
+		if (hasAltitude())
+			builder.append(" alt=").append(altitude);
+		if (hasAccuracy())
+			builder.append(" acc=").append(accuracy);
+		if (hasSpeed())
+			builder.append(" spd=").append(speed);
+		if (hasBearing())
+			builder.append(" brg=").append(bearing);
+		builder.append(" t=").append(timestamp);
+		builder.append(']');
+		return builder.toString();
+	}
+
+	@Override
+	public int describeContents() {
+		return 0;
+	}
+
+	@Override
+	public void writeToParcel(Parcel parcel, int flags) {
+		parcel.writeString(provider);
+		parcel.writeDouble(latitude);
+		parcel.writeDouble(longitude);
+		parcel.writeDouble(altitude);
+		parcel.writeDouble(accuracy);
+		parcel.writeDouble(speed);
+		parcel.writeDouble(bearing);
+		parcel.writeLong(timestamp);
+		parcel.writeLong(elapsedRealtimeNanos);
+		parcel.writeFloat(speedAccuracy);
+		parcel.writeInt(hasSpeedAccuracy ? 1 : 0);
+		parcel.writeFloat(bearingAccuracy);
+		parcel.writeInt(hasBearingAccuracy ? 1 : 0);
+		parcel.writeFloat(verticalAccuracy);
+		parcel.writeInt(hasVerticalAccuracy ? 1 : 0);
+		parcel.writeDouble(mslAltitude);
+		parcel.writeInt(hasMslAltitude ? 1 : 0);
+		parcel.writeFloat(mslAltitudeAccuracy);
+		parcel.writeInt(hasMslAltitudeAccuracy ? 1 : 0);
+		parcel.writeDouble(elapsedRealtimeUncertaintyNanos);
+		parcel.writeInt(hasElapsedRealtimeUncertaintyNanos ? 1 : 0);
+		parcel.writeInt(satellites);
+		parcel.writeInt(hasSatellites ? 1 : 0);
+		parcel.writeInt(mock ? 1 : 0);
+		parcel.writeInt(latSet ? 1 : 0);
+		parcel.writeInt(lonSet ? 1 : 0);
+		try {
+			parcel.writeBundle(extras);
+		} catch (Exception ignored) {
+		}
+	}
+
+	private void readFromParcel(Parcel in) {
+		provider = in.readString();
+		latitude = in.readDouble();
+		longitude = in.readDouble();
+		altitude = in.readDouble();
+		accuracy = in.readDouble();
+		speed = in.readDouble();
+		bearing = in.readDouble();
+		timestamp = in.readLong();
+		elapsedRealtimeNanos = in.readLong();
+		speedAccuracy = in.readFloat();
+		hasSpeedAccuracy = in.readInt() != 0;
+		bearingAccuracy = in.readFloat();
+		hasBearingAccuracy = in.readInt() != 0;
+		verticalAccuracy = in.readFloat();
+		hasVerticalAccuracy = in.readInt() != 0;
+		mslAltitude = in.readDouble();
+		hasMslAltitude = in.readInt() != 0;
+		mslAltitudeAccuracy = in.readFloat();
+		hasMslAltitudeAccuracy = in.readInt() != 0;
+		elapsedRealtimeUncertaintyNanos = in.readDouble();
+		hasElapsedRealtimeUncertaintyNanos = in.readInt() != 0;
+		satellites = in.readInt();
+		hasSatellites = in.readInt() != 0;
+		mock = in.readInt() != 0;
+		latSet = in.readInt() != 0;
+		lonSet = in.readInt() != 0;
+		try {
+			extras = in.readBundle();
+		} catch (Exception ignored) {
+		}
+	}
+
+	public static final Parcelable.Creator<Location> CREATOR =
+		new Parcelable.Creator<Location>() {
+			public Location createFromParcel(Parcel in) {
+				Location location = new Location((String) null);
+				location.readFromParcel(in);
+				return location;
+			}
+
+			public Location[] newArray(int size) {
+				return new Location[size];
+			}
+		};
 
 	/* Copyright (C) 2007 The Android Open Source Project */
 	private static void computeDistanceAndBearing(double lat1, double lon1,
