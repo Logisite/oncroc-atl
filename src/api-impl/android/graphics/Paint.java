@@ -122,6 +122,21 @@ public class Paint {
 		if (colorFilter instanceof PorterDuffColorFilter) {
 			PorterDuffColorFilter porterDuff = (PorterDuffColorFilter)colorFilter;
 			native_set_color_filter(paint, porterDuff.getMode().ordinal(), porterDuff.getColor());
+		} else if (colorFilter instanceof ColorMatrixColorFilter) {
+			native_set_color_matrix(paint, ((ColorMatrixColorFilter)colorFilter).getMatrix());
+		} else if (colorFilter instanceof LightingColorFilter) {
+			LightingColorFilter light = (LightingColorFilter)colorFilter;
+			int mul = light.getColorMultiply();
+			int add = light.getColorAdd();
+			/* Android scales the linear part by mul/255 and adds
+			 * the raw 0..255 offset; the native side normalizes
+			 * the offset column. */
+			native_set_color_matrix(paint, new float[] {
+				((mul >> 16) & 0xFF) / 255f, 0, 0, 0, (add >> 16) & 0xFF,
+				0, ((mul >> 8) & 0xFF) / 255f, 0, 0, (add >> 8) & 0xFF,
+				0, 0, (mul & 0xFF) / 255f, 0, add & 0xFF,
+				0, 0, 0, 1, 0,
+			});
 		} else {
 			native_set_color_filter(paint, -1, 0);
 		}
@@ -433,6 +448,7 @@ public class Paint {
 	private static native void native_set_text_size(long paint, float size);
 	private static native float native_get_text_size(long paint);
 	private static native void native_set_color_filter(long paint, int mode, int color);
+	private static native void native_set_color_matrix(long paint, float[] matrix);
 	private static native void native_get_text_bounds(long paint, String text, Rect bounds);
 	private static native void native_set_text_align(long paint, int align);
 	private static native float native_get_font_metrics(long paint, FontMetrics metrics);

@@ -153,6 +153,24 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1color_1filter(JN
 	paint->use_color_filter = mode != -1;
 }
 
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1color_1matrix(JNIEnv *env, jclass clazz, jlong paint_ptr, jfloatArray matrix_array)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	jfloat *m = (*env)->GetFloatArrayElements(env, matrix_array, NULL);
+
+	/* Android's ColorMatrix is 4x5 with the fifth column in 0..255
+	 * units; GSK's color matrix is 4x4 plus a normalized offset. */
+	graphene_matrix_init_from_float(&paint->color_matrix, (float[]){
+		m[0], m[1], m[2], m[3],
+		m[5], m[6], m[7], m[8],
+		m[10], m[11], m[12], m[13],
+		m[15], m[16], m[17], m[18],
+	});
+	graphene_vec4_init(&paint->color_offset, m[4] / 255.f, m[9] / 255.f, m[14] / 255.f, m[19] / 255.f);
+	paint->use_color_filter = true;
+	(*env)->ReleaseFloatArrayElements(env, matrix_array, m, JNI_ABORT);
+}
+
 extern GtkWidget *window;
 
 JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1get_1text_1bounds(JNIEnv *env, jclass clazz, jlong paint_ptr, jstring text_ptr, jobject bounds)
