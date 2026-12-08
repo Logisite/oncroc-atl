@@ -13,12 +13,12 @@ public class MediaMetadataRetriever {
 			mediaPlayer.release();
 	}
 
-	public void setDataSource(Context context, Uri uri) {
+	public void setDataSource(Context context, Uri uri) throws java.io.IOException {
 		mediaPlayer = new MediaPlayer();
 		mediaPlayer.setDataSource(uri.getPath());
 	}
 
-	public void setDataSource(String path) {
+	public void setDataSource(String path) throws java.io.IOException {
 		mediaPlayer = new MediaPlayer();
 		mediaPlayer.setDataSource(path);
 	}
