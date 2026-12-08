@@ -291,17 +291,27 @@ JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeOpacity(JNIEnv *env, 
 	return _INTPTR(opacity_node);
 }
 
-/* Elevation shadow approximation: one outset shadow under
- * the content, offset and blur scaled from elevation.
- * Android uses separate umbra/ambient shadows; this is
- * the single-shadow closest match GSK offers. */
-JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeShadowedRoundRect(JNIEnv *env, jobject this, jlong node_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloat radius, jfloat elevation)
+static GdkRGBA shadow_color(jint argb, float alpha_mul)
+{
+	GdkRGBA color = {
+		.red = ((argb >> 16) & 0xFF) / 255.f,
+		.green = ((argb >> 8) & 0xFF) / 255.f,
+		.blue = (argb & 0xFF) / 255.f,
+		.alpha = ((argb >> 24) & 0xFF) / 255.f * alpha_mul,
+	};
+	return color;
+}
+
+/* Elevation shadow: ambient (centered, wider) plus spot (directional),
+ * mirroring Android's two-shadow model. The z-lighting curve is still
+ * heuristic; the colors are the app's real shadow colors. */
+JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeShadowedRoundRect(JNIEnv *env, jobject this, jlong node_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloat radius, jfloat elevation, jint spot_color, jint ambient_color)
 {
 	GskRenderNode *node = _PTR(node_ptr);
 	GskRoundedRect rounded = GSK_ROUNDED_RECT_INIT(left, top, right - left, bottom - top);
-	GdkRGBA color = {0, 0, 0, shadow_alpha(elevation)};
-	GskRenderNode *shadow;
-	GskRenderNode *children[2];
+	GdkRGBA spot = shadow_color(spot_color, shadow_alpha(elevation));
+	GdkRGBA ambient = shadow_color(ambient_color, shadow_alpha(elevation) * 0.5f);
+	GskRenderNode *children[3];
 	GskRenderNode *container;
 	int i;
 
@@ -311,30 +321,35 @@ JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeShadowedRoundRect(JNI
 		rounded.corner[i].width = radius;
 		rounded.corner[i].height = radius;
 	}
-	shadow = gsk_outset_shadow_node_new(&rounded, &color, 0.0f, elevation * 0.5f, 0.0f, elevation * 0.75f + 1.0f);
-	children[0] = shadow;
-	children[1] = node;
-	container = gsk_container_node_new(children, 2);
-	gsk_render_node_unref(shadow);
+	children[0] = gsk_outset_shadow_node_new(&rounded, &ambient, 0.0f, 0.0f, 0.0f, elevation * 1.5f + 1.0f);
+	children[1] = gsk_outset_shadow_node_new(&rounded, &spot, 0.0f, elevation * 0.5f, 0.0f, elevation * 0.75f + 1.0f);
+	children[2] = node;
+	container = gsk_container_node_new(children, 3);
+	gsk_render_node_unref(children[0]);
+	gsk_render_node_unref(children[1]);
 	gsk_render_node_unref(node);
 	return _INTPTR(container);
 }
 
-JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeShadowedPath(JNIEnv *env, jobject this, jlong node_ptr, jlong path_ptr, jint fill_rule, jfloat elevation)
+JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeShadowedPath(JNIEnv *env, jobject this, jlong node_ptr, jlong path_ptr, jint fill_rule, jfloat elevation, jint spot_color, jint ambient_color)
 {
 	GskRenderNode *node = _PTR(node_ptr);
-	GskShadow shadow;
+	GskShadow shadows[2];
 	GskRenderNode *shadowed;
 
 	(void)env;
 	(void)this;
 	(void)path_ptr;
 	(void)fill_rule;
-	shadow.color = (GdkRGBA){0, 0, 0, shadow_alpha(elevation)};
-	shadow.dx = 0.0f;
-	shadow.dy = elevation * 0.5f;
-	shadow.radius = elevation * 0.75f + 1.0f;
-	shadowed = gsk_shadow_node_new(node, &shadow, 1);
+	shadows[0].color = shadow_color(ambient_color, shadow_alpha(elevation) * 0.5f);
+	shadows[0].dx = 0.0f;
+	shadows[0].dy = 0.0f;
+	shadows[0].radius = elevation * 1.5f + 1.0f;
+	shadows[1].color = shadow_color(spot_color, shadow_alpha(elevation));
+	shadows[1].dx = 0.0f;
+	shadows[1].dy = elevation * 0.5f;
+	shadows[1].radius = elevation * 0.75f + 1.0f;
+	shadowed = gsk_shadow_node_new(node, shadows, 2);
 	gsk_render_node_unref(node);
 	return _INTPTR(shadowed);
 }

@@ -12,9 +12,7 @@ import android.view.DisplayListCanvas;
  * renderer, not two.
  *
  * Gaps that are deliberately not faked here (recorded in parity ticket
- * 314): setRenderEffect (android.graphics.RenderEffect is absent), and
- * ambient/spot shadow colors are stored but the shadow nodes currently
- * render black.
+ * 314): setRenderEffect (android.graphics.RenderEffect is absent).
  */
 public class RenderNode {
 	private static int next_id = 1;
@@ -27,8 +25,6 @@ public class RenderNode {
 	private int left, top, right, bottom;
 	private boolean clip_to_bounds = true;
 	private boolean use_compositing_layer;
-	private int ambient_shadow_color = 0;
-	private int spot_shadow_color = 0;
 	private final Paint[] layer_paint = new Paint[1];
 
 	public RenderNode(String name) {
@@ -181,21 +177,19 @@ public class RenderNode {
 	}
 
 	public boolean setAmbientShadowColor(int color) {
-		ambient_shadow_color = color;
-		return true;
+		return impl.setAmbientShadowColor(color);
 	}
 
 	public int getAmbientShadowColor() {
-		return ambient_shadow_color;
+		return impl.getAmbientShadowColor();
 	}
 
 	public boolean setSpotShadowColor(int color) {
-		spot_shadow_color = color;
-		return true;
+		return impl.setSpotShadowColor(color);
 	}
 
 	public int getSpotShadowColor() {
-		return spot_shadow_color;
+		return impl.getSpotShadowColor();
 	}
 
 	public void getMatrix(Matrix matrix) {

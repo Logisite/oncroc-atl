@@ -33,6 +33,8 @@ public class RenderNode {
 	private boolean clipToOutline = false;
 	private float alpha = 1.0f;
 	private Outline outline = null;
+	private int spot_shadow_color = 0xFF000000;
+	private int ambient_shadow_color = 0xFF000000;
 
 	private native long nativeCreateSnapshot();
 	private native long nativeCreateNode(long snapshot);
@@ -43,8 +45,8 @@ public class RenderNode {
 	private native long nativeClipOutline(long node, float left, float top, float right, float bottom, float radius);
 	private native long nativeClipPathNode(long node, long path, int fill_rule);
 	private native long nativeOpacity(long node, float alpha);
-	private native long nativeShadowedRoundRect(long node, float left, float top, float right, float bottom, float radius, float elevation);
-	private native long nativeShadowedPath(long node, long path, int fill_rule, float elevation);
+	private native long nativeShadowedRoundRect(long node, float left, float top, float right, float bottom, float radius, float elevation, int spot_color, int ambient_color);
+	private native long nativeShadowedPath(long node, long path, int fill_rule, float elevation, int spot_color, int ambient_color);
 	private native void nativeUnref(long node);
 	private native long nativeAddStubNode(long snapshot);
 	private native long nativeCreateEmpyNode();
@@ -287,6 +289,34 @@ public class RenderNode {
 		return changed;
 	}
 
+	public int getSpotShadowColor() {
+		return spot_shadow_color;
+	}
+
+	public boolean setSpotShadowColor(int color) {
+		boolean changed = spot_shadow_color != color;
+		spot_shadow_color = color;
+		if (changed && transformed_node != 0) {
+			nativeUnref(transformed_node);
+			transformed_node = 0;
+		}
+		return changed;
+	}
+
+	public int getAmbientShadowColor() {
+		return ambient_shadow_color;
+	}
+
+	public boolean setAmbientShadowColor(int color) {
+		boolean changed = ambient_shadow_color != color;
+		ambient_shadow_color = color;
+		if (changed && transformed_node != 0) {
+			nativeUnref(transformed_node);
+			transformed_node = 0;
+		}
+		return changed;
+	}
+
 	public long getGskNode() {
 		if (render_node == 0)
 			render_node = nativeCreateEmpyNode();
@@ -314,9 +344,9 @@ public class RenderNode {
 			if (elevation > 0 && outline != null) {
 				if (roundRectOutline) {
 					node = nativeShadowedRoundRect(node, bounds.left, bounds.top, bounds.right, bounds.bottom,
-						Math.max(0, outline.getRadius()), elevation);
+						Math.max(0, outline.getRadius()), elevation, spot_shadow_color, ambient_shadow_color);
 				} else if (outline.mMode == Outline.MODE_PATH && outline.mPath != null) {
-					node = nativeShadowedPath(node, outline.mPath.getGskPath(), outline.mPath.getFillType().fill_rule, elevation);
+					node = nativeShadowedPath(node, outline.mPath.getGskPath(), outline.mPath.getFillType().fill_rule, elevation, spot_shadow_color, ambient_shadow_color);
 				}
 			}
 			transformed_node = nativeTransform(node, scaleX, scaleY, translationX, translationY, rotation, pivotX, pivotY);
