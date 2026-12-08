@@ -59,6 +59,18 @@ char *get_app_data_dir()
 	return app_data_dir;
 }
 
+/* AssetManager.extractFromAPK writes under the external
+ * storage root, which oncroc splits from the private data
+ * dir (ONCROC_EXTERNAL_ROOT). Icon loads must resolve
+ * against the same base extractFromAPK used, or the file
+ * is looked up under the private data dir and missed. */
+static const char *icon_base_dir(const char *fallback)
+{
+	const char *external_root = getenv("ONCROC_EXTERNAL_ROOT");
+
+	return external_root && *external_root ? external_root : fallback;
+}
+
 char *construct_classpath(char *prefix, char **cp_array, size_t len)
 {
 	size_t result_len = strlen(prefix);
@@ -930,14 +942,16 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 			if (app_icon_path) {
 				/* we can import the icon as-is */
 				extract_from_apk(app_icon_path, app_icon_path);
-				char *app_icon_path_full = g_strdup_printf("%s/%s", app_data_dir, app_icon_path);
+				char *app_icon_path_full = g_strdup_printf("%s/%s", icon_base_dir(app_data_dir), app_icon_path);
 				GMappedFile *icon_file = g_mapped_file_new(app_icon_path_full, FALSE, NULL);
-				GBytes *icon_bytes = g_mapped_file_get_bytes(icon_file);
-				GIcon *icon = g_bytes_icon_new(icon_bytes);
-				icon_serialized = g_icon_serialize(icon);
-				g_object_unref(icon);
-				g_bytes_unref(icon_bytes);
-				g_mapped_file_unref(icon_file);
+				if (icon_file) {
+					GBytes *icon_bytes = g_mapped_file_get_bytes(icon_file);
+					GIcon *icon = g_bytes_icon_new(icon_bytes);
+					icon_serialized = g_icon_serialize(icon);
+					g_object_unref(icon);
+					g_bytes_unref(icon_bytes);
+					g_mapped_file_unref(icon_file);
+				}
 				g_free(app_icon_path_full);
 			} else {
 				/* the icon is a generalized Drawable, let's render it into an SVG */
@@ -1046,20 +1060,29 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	update_config_for_window(GTK_WINDOW(window));
 
 	if (!d->apk_instrumentation_class && app_icon_path) {
-		char *app_icon_path_full = malloc(strlen(app_data_dir) + 1 + strlen(app_icon_path) + 1); // +1 for /, +1 for NULL
-		sprintf(app_icon_path_full, "%s/%s", app_data_dir, app_icon_path);
+		const char *icon_base = icon_base_dir(app_data_dir);
+		char *app_icon_path_full = malloc(strlen(icon_base) + 1 + strlen(app_icon_path) + 1); // +1 for /, +1 for NULL
+		sprintf(app_icon_path_full, "%s/%s", icon_base, app_icon_path);
 
 		extract_from_apk(app_icon_path, app_icon_path);
 
 		GError *error = NULL;
-		GList *icon_list = g_list_append(NULL, gdk_texture_new_from_filename(app_icon_path_full, &error));
+		GdkTexture *icon_texture = gdk_texture_new_from_filename(app_icon_path_full, &error);
+
 		if (error) {
 			fprintf(stderr, "gdk_texture_new_from_filename: %s\n", error->message);
 			g_clear_error(&error);
 		}
-		icon_override(window, icon_list);
-		/* if Gtk sets the icon list to NULL, override it again */
-		g_signal_connect_after(window, "realize", G_CALLBACK(icon_override), icon_list);
+		/* A missing icon must never enter the icon list:
+		 * GTK aborts on a NULL texture when applying it. */
+		if (icon_texture) {
+			GList *icon_list = g_list_append(NULL, icon_texture);
+
+			icon_override(window, icon_list);
+			/* if Gtk sets the icon list to NULL, override it again */
+			g_signal_connect_after(window, "realize", G_CALLBACK(icon_override), icon_list);
+		}
+		free(app_icon_path_full);
 	}
 
 	if (!d->apk_instrumentation_class) {
