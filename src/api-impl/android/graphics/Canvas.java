@@ -732,7 +732,37 @@ public class Canvas {
 	}
 
 	public void drawPicture(Picture picture) {
-		Log.w("Canvas", "STUB: drawPicture");
+		if (picture != null)
+			picture.draw(this);
+	}
+
+	public void drawPicture(Picture picture, Rect dst) {
+		if (picture == null)
+			return;
+		save();
+		translate(dst.left, dst.top);
+		if (picture.getWidth() > 0 && picture.getHeight() > 0)
+			scale((float)dst.width() / picture.getWidth(), (float)dst.height() / picture.getHeight());
+		picture.draw(this);
+		restore();
+	}
+
+	public void drawPicture(Picture picture, RectF dst) {
+		if (picture == null)
+			return;
+		save();
+		translate(dst.left, dst.top);
+		if (picture.getWidth() > 0 && picture.getHeight() > 0)
+			scale(dst.width() / picture.getWidth(), dst.height() / picture.getHeight());
+		picture.draw(this);
+		restore();
+	}
+
+	public void drawRenderNode(android.view.RenderNode node) {
+		synchronized (bitmap) {
+			gsk_canvas.snapshot = bitmap.getSnapshot();
+			gsk_canvas.drawRenderNode(node);
+		}
 	}
 
 	public void drawPoint(float x, float y, Paint paint) {
