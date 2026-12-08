@@ -447,6 +447,14 @@ public class Canvas {
 		}
 	}
 
+	public void drawRegion(Region region, Paint paint) {
+		drawPath(region.getBoundaryPath(), paint);
+	}
+
+	public boolean isOpaque() {
+		return !bitmap.hasAlpha();
+	}
+
 	public void restoreToCount(int count) {
 		if (count < 1)
 			throw new IllegalArgumentException("count must be >= 1");
