@@ -181,6 +181,34 @@ static void web_view_progress_notify(WebKitWebView *web_view, GParamSpec *pspec,
 	J__WebView__internalProgressChanged(env, wrapper->jobj, percent);
 }
 
+static void bridge_message(WebKitUserContentManager *manager, JSCValue *message, gpointer user_data)
+{
+	WebKitWebView *web_view = WEBKIT_WEB_VIEW(user_data);
+	WrapperWidget *wrapper = wrapper_for(web_view);
+	JNIEnv *env = get_jni_env();
+	char *text;
+	jstring reply_code;
+
+	(void)manager;
+	if (!wrapper)
+		return;
+	text = jsc_value_is_string(message) ? jsc_value_to_string(message)
+	                                    : jsc_value_to_json(message, 0);
+	if (!text)
+		return;
+	reply_code = J__WebView__internalBridgeMessage(env, wrapper->jobj, _JSTRING(text));
+	g_free(text);
+	if (reply_code) {
+		const char *code = (*env)->GetStringUTFChars(env, reply_code, NULL);
+
+		if (code) {
+			webkit_web_view_evaluate_javascript(web_view, code, -1, NULL, NULL, NULL, NULL, NULL);
+			(*env)->ReleaseStringUTFChars(env, reply_code, code);
+		}
+		(*env)->DeleteLocalRef(env, reply_code);
+	}
+}
+
 JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *env, jobject this, jobject context, jobject attrs)
 {
 	GtkWidget *wrapper = g_object_ref(wrapper_widget_new());
@@ -198,6 +226,13 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	g_signal_connect(G_OBJECT(webview), "run-javascript-dialog", G_CALLBACK(web_view_js_dialog), NULL);
 	g_signal_connect(G_OBJECT(webview), "notify::title", G_CALLBACK(web_view_title_notify), NULL);
 	g_signal_connect(G_OBJECT(webview), "notify::estimated-load-progress", G_CALLBACK(web_view_progress_notify), NULL);
+	{
+		WebKitUserContentManager *content_manager = webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(webview));
+
+		g_signal_connect(content_manager, "script-message-received::ATL_BRIDGE",
+			G_CALLBACK(bridge_message), webview);
+		webkit_user_content_manager_register_script_message_handler(content_manager, "ATL_BRIDGE", NULL);
+	}
 	return _INTPTR(webview);
 }
 
@@ -418,4 +453,20 @@ JNIEXPORT jobject JNICALL Java_android_webkit_WebView_native_1getDefaultUserAgen
 	result = jstr_or_null(env, user_agent);
 	g_object_unref(probe);
 	return result;
+}
+
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1setBridgeScript(JNIEnv *env, jobject this, jlong widget_ptr, jstring script)
+{
+	WebKitWebView *webview = _PTR(widget_ptr);
+	WebKitUserContentManager *manager;
+	WebKitUserScript *user_script;
+
+	(void)this;
+	manager = webkit_web_view_get_user_content_manager(webview);
+	webkit_user_content_manager_remove_all_scripts(manager);
+	user_script = webkit_user_script_new(_CSTRING(script),
+		WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
+		WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
+	webkit_user_content_manager_add_script(manager, user_script);
+	webkit_user_script_unref(user_script);
 }

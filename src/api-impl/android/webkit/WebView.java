@@ -13,7 +13,11 @@ import android.view.ViewParent;
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.lang.reflect.Array;
+import java.lang.reflect.Method;
 
 /* WebView backed by WebKitGTK. Page loads, client and
  * chrome callbacks, settings, history navigation and
@@ -299,11 +303,12 @@ public class WebView extends ViewGroup {
 		if (object == null || name == null)
 			return;
 		javascriptInterfaces.put(name, object);
-		System.out.println("WebView: JavascriptInterface bridge for '" + name + "' is not wired yet");
+		installBridgeScript();
 	}
 
 	public void removeJavascriptInterface(String name) {
 		javascriptInterfaces.remove(name);
+		installBridgeScript();
 	}
 
 	public void removeAllViews() {}
@@ -492,6 +497,402 @@ public class WebView extends ViewGroup {
 			native_clearCache(widget, includeDiskFiles);
 	}
 
+	private void installBridgeScript() {
+		if (widget == 0 || destroyed)
+			return;
+		String script = "(function(){"
+			+ "var __atlPending={}; var __atlNextId=0;"
+			+ "window.__atlResolve=function(id,value){var cb=__atlPending[id]; if(cb){delete __atlPending[id]; cb(value);}};"
+			+ "var __atlNames=" + MiniJson.write(new ArrayList<String>(javascriptInterfaces.keySet())) + ";"
+			+ "for (var i=0;i<__atlNames.length;i++) { (function(name){"
+			+ "window[name]=new Proxy({},{get:function(t,prop){"
+			+ "if (typeof prop!=='string') return undefined;"
+			+ "return function(){ var args=Array.prototype.slice.call(arguments); var id=++__atlNextId;"
+			+ "return new Promise(function(resolve){ __atlPending[id]=resolve;"
+			+ "window.webkit.messageHandlers.ATL_BRIDGE.postMessage(JSON.stringify({id:id,iface:name,method:prop,args:args})); }); };"
+			+ "}});"
+			+ "})(__atlNames[i]); }"
+			+ "})();";
+		native_setBridgeScript(widget, script);
+	}
+
+	// Bridge dispatch: invoked by the native script message
+	// handler with a JSON call payload. Returns a JavaScript
+	// snippet that resolves the page-side promise. Methods
+	// run on the GTK main thread in this build (Android uses
+	// a private bridge thread); apps must not block here.
+	@Export
+	String internalBridgeMessage(String json) {
+		int id = 0;
+		try {
+			Object parsed = MiniJson.parse(json);
+			if (!(parsed instanceof Map))
+				return null;
+			Map<?, ?> call = (Map<?, ?>)parsed;
+			Object idValue = call.get("id");
+			if (idValue instanceof Number)
+				id = ((Number)idValue).intValue();
+			String iface = String.valueOf(call.get("iface"));
+			String methodName = String.valueOf(call.get("method"));
+			List<?> args = call.get("args") instanceof List
+				? (List<?>)call.get("args") : Collections.emptyList();
+			Object result = null;
+			Object target = javascriptInterfaces.get(iface);
+			if (target != null) {
+				Method method = findBridgeMethod(target.getClass(), methodName, args.size());
+				if (method != null) {
+					method.setAccessible(true);
+					result = method.invoke(target, convertBridgeArgs(method.getParameterTypes(), args));
+				} else {
+					System.out.println("WebView bridge: no @JavascriptInterface method " + iface + "." + methodName);
+				}
+			}
+			return "if(window.__atlResolve){window.__atlResolve(" + id + "," + MiniJson.write(result) + ");}";
+		} catch (Exception e) {
+			System.out.println("WebView bridge call failed: " + e);
+			return "if(window.__atlResolve){window.__atlResolve(" + id + ",null);}";
+		}
+	}
+
+	private static Method findBridgeMethod(Class<?> cls, String name, int argCount) {
+		for (Method method : cls.getMethods()) {
+			if (!method.getName().equals(name))
+				continue;
+			if (method.getParameterTypes().length != argCount)
+				continue;
+			if (method.getAnnotation(JavascriptInterface.class) == null)
+				continue;
+			return method;
+		}
+		return null;
+	}
+
+	private static Object[] convertBridgeArgs(Class<?>[] types, List<?> args) {
+		Object[] converted = new Object[types.length];
+		for (int i = 0; i < types.length; i++)
+			converted[i] = convertBridgeArg(types[i], i < args.size() ? args.get(i) : null);
+		return converted;
+	}
+
+	private static Object convertBridgeArg(Class<?> type, Object value) {
+		if (value == null) {
+			if (type == boolean.class)
+				return Boolean.FALSE;
+			if (type == char.class)
+				return Character.valueOf('\0');
+			if (type == int.class)
+				return Integer.valueOf(0);
+			if (type == long.class)
+				return Long.valueOf(0);
+			if (type == double.class)
+				return Double.valueOf(0);
+			if (type == float.class)
+				return Float.valueOf(0);
+			if (type == short.class)
+				return Short.valueOf((short)0);
+			if (type == byte.class)
+				return Byte.valueOf((byte)0);
+			return null;
+		}
+		if (type == Object.class)
+			return value;
+		if (type == String.class)
+			return value instanceof String ? value : String.valueOf(value);
+		if (type == boolean.class || type == Boolean.class)
+			return Boolean.valueOf(Boolean.TRUE.equals(value) || "true".equals(String.valueOf(value)));
+		if (type == char.class || type == Character.class) {
+			String text = String.valueOf(value);
+			return Character.valueOf(text.isEmpty() ? '\0' : text.charAt(0));
+		}
+		if (value instanceof Number) {
+			Number number = (Number)value;
+			if (type == int.class || type == Integer.class)
+				return Integer.valueOf(number.intValue());
+			if (type == long.class || type == Long.class)
+				return Long.valueOf(number.longValue());
+			if (type == double.class || type == Double.class)
+				return Double.valueOf(number.doubleValue());
+			if (type == float.class || type == Float.class)
+				return Float.valueOf(number.floatValue());
+			if (type == short.class || type == Short.class)
+				return Short.valueOf(number.shortValue());
+			if (type == byte.class || type == Byte.class)
+				return Byte.valueOf(number.byteValue());
+		}
+		if (type.isArray() && value instanceof List) {
+			List<?> list = (List<?>)value;
+			Class<?> component = type.getComponentType();
+			Object array = Array.newInstance(component, list.size());
+			for (int i = 0; i < list.size(); i++)
+				Array.set(array, i, convertBridgeArg(component, list.get(i)));
+			return array;
+		}
+		return value;
+	}
+
+	// Minimal JSON reader/writer for bridge payloads. ATL has
+	// no org.json, and bridge payloads are produced by
+	// JSON.stringify in page script, so a small strict parser
+	// for objects, arrays, strings, numbers, booleans and
+	// null covers the wire format without a new dependency.
+	private static final class MiniJson {
+
+		static Object parse(String text) {
+			Parser parser = new Parser(text);
+			parser.skipWhitespace();
+			return parser.parseValue();
+		}
+
+		static String write(Object value) {
+			StringBuilder out = new StringBuilder();
+			writeValue(out, value);
+			return out.toString();
+		}
+
+		private static void writeValue(StringBuilder out, Object value) {
+			if (value == null) {
+				out.append("null");
+			} else if (value instanceof String) {
+				writeString(out, (String)value);
+			} else if (value instanceof Boolean || value instanceof Number) {
+				out.append(value.toString());
+			} else if (value instanceof Character) {
+				writeString(out, value.toString());
+			} else if (value instanceof Map) {
+				out.append('{');
+				boolean first = true;
+				for (Map.Entry<?, ?> entry : ((Map<?, ?>)value).entrySet()) {
+					if (!first)
+						out.append(',');
+					first = false;
+					writeString(out, String.valueOf(entry.getKey()));
+					out.append(':');
+					writeValue(out, entry.getValue());
+				}
+				out.append('}');
+			} else if (value instanceof Iterable) {
+				out.append('[');
+				boolean first = true;
+				for (Object item : (Iterable<?>)value) {
+					if (!first)
+						out.append(',');
+					first = false;
+					writeValue(out, item);
+				}
+				out.append(']');
+			} else if (value.getClass().isArray()) {
+				out.append('[');
+				int length = Array.getLength(value);
+				for (int i = 0; i < length; i++) {
+					if (i > 0)
+						out.append(',');
+					writeValue(out, Array.get(value, i));
+				}
+				out.append(']');
+			} else {
+				writeString(out, String.valueOf(value));
+			}
+		}
+
+		private static void writeString(StringBuilder out, String text) {
+			out.append('"');
+			for (int i = 0; i < text.length(); i++) {
+				char c = text.charAt(i);
+				switch (c) {
+					case '"':
+						out.append("\\\"");
+						break;
+					case '\\':
+						out.append("\\\\");
+						break;
+					case '\n':
+						out.append("\\n");
+						break;
+					case '\r':
+						out.append("\\r");
+						break;
+					case '\t':
+						out.append("\\t");
+						break;
+					default:
+						if (c < 0x20) {
+							out.append("\\u");
+							String hex = Integer.toHexString(c);
+							for (int pad = hex.length(); pad < 4; pad++)
+								out.append('0');
+							out.append(hex);
+						} else {
+							out.append(c);
+						}
+						break;
+				}
+			}
+			out.append('"');
+		}
+
+		private static final class Parser {
+			private final String text;
+			private int pos;
+
+			Parser(String text) {
+				this.text = text;
+			}
+
+			void skipWhitespace() {
+				while (pos < text.length()) {
+					char c = text.charAt(pos);
+					if (c == ' ' || c == '\n' || c == '\r' || c == '\t')
+						pos++;
+					else
+						break;
+				}
+			}
+
+			Object parseValue() {
+				skipWhitespace();
+				if (pos >= text.length())
+					return null;
+				char c = text.charAt(pos);
+				if (c == '{')
+					return parseObject();
+				if (c == '[')
+					return parseArray();
+				if (c == '"')
+					return parseString();
+				if (c == 't') {
+					expect("true");
+					return Boolean.TRUE;
+				}
+				if (c == 'f') {
+					expect("false");
+					return Boolean.FALSE;
+				}
+				if (c == 'n') {
+					expect("null");
+					return null;
+				}
+				return parseNumber();
+			}
+
+			private char peek() {
+				return pos < text.length() ? text.charAt(pos) : '\0';
+			}
+
+			private void expect(String literal) {
+				if (!text.regionMatches(pos, literal, 0, literal.length()))
+					throw new IllegalArgumentException("bad JSON at " + pos);
+				pos += literal.length();
+			}
+
+			private Map<String, Object> parseObject() {
+				Map<String, Object> map = new LinkedHashMap<String, Object>();
+				pos++;
+				skipWhitespace();
+				if (peek() == '}') {
+					pos++;
+					return map;
+				}
+				while (true) {
+					skipWhitespace();
+					String key = parseString();
+					skipWhitespace();
+					if (peek() == ':')
+						pos++;
+					map.put(key, parseValue());
+					skipWhitespace();
+					char c = peek();
+					if (c == ',') {
+						pos++;
+						continue;
+					}
+					if (c == '}')
+						pos++;
+					break;
+				}
+				return map;
+			}
+
+			private List<Object> parseArray() {
+				List<Object> list = new ArrayList<Object>();
+				pos++;
+				skipWhitespace();
+				if (peek() == ']') {
+					pos++;
+					return list;
+				}
+				while (true) {
+					list.add(parseValue());
+					skipWhitespace();
+					char c = peek();
+					if (c == ',') {
+						pos++;
+						continue;
+					}
+					if (c == ']')
+						pos++;
+					break;
+				}
+				return list;
+			}
+
+			private String parseString() {
+				StringBuilder out = new StringBuilder();
+				pos++;
+				while (pos < text.length()) {
+					char c = text.charAt(pos++);
+					if (c == '"')
+						break;
+					if (c == '\\' && pos < text.length()) {
+						char escaped = text.charAt(pos++);
+						switch (escaped) {
+							case 'n':
+								out.append('\n');
+								break;
+							case 'r':
+								out.append('\r');
+								break;
+							case 't':
+								out.append('\t');
+								break;
+							case 'b':
+								out.append('\b');
+								break;
+							case 'f':
+								out.append('\f');
+								break;
+							case 'u':
+								if (pos + 4 <= text.length()) {
+									out.append((char)Integer.parseInt(text.substring(pos, pos + 4), 16));
+									pos += 4;
+								}
+								break;
+							default:
+								out.append(escaped);
+								break;
+						}
+					} else {
+						out.append(c);
+					}
+				}
+				return out.toString();
+			}
+
+			private Object parseNumber() {
+				int start = pos;
+				while (pos < text.length() && "-+0123456789.eE".indexOf(text.charAt(pos)) >= 0)
+					pos++;
+				String number = text.substring(start, pos);
+				try {
+					if (number.indexOf('.') >= 0 || number.indexOf('e') >= 0 || number.indexOf('E') >= 0)
+						return Double.valueOf(number);
+					return Long.valueOf(number);
+				} catch (Exception e) {
+					return Double.valueOf(0);
+				}
+			}
+		}
+	}
+
 	// directly accessed by androidx WebViewGlueCommunicator to get ClassLoader
 	private static Object getFactory() {
 		return new Object();
@@ -520,5 +921,6 @@ public class WebView extends ViewGroup {
 	                                         boolean mediaPlaybackRequiresUserGesture,
 	                                         boolean allowFileAccess, int textZoom, int cacheMode,
 	                                         boolean webContentsDebugging);
+	private native void native_setBridgeScript(long widget, String script);
 	private static native String native_getDefaultUserAgentNative();
 }
