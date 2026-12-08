@@ -129,6 +129,26 @@ public class GskCanvas extends DisplayListCanvas {
 	}
 
 	@Override
+	public boolean clipOutRect(float left, float top, float right, float bottom) {
+		if (right <= left || bottom <= top)
+			return true;
+		Path rect = new Path();
+		rect.addRect(left, top, right, bottom, Path.Direction.CW);
+		native_clipPathDifference(snapshot, rect.getGskPath(), Path.FillType.WINDING.fill_rule);
+		recordPush();
+		return true;
+	}
+
+	@Override
+	public boolean clipOutPath(Path path) {
+		if (path == null)
+			return false;
+		native_clipPathDifference(snapshot, path.getGskPath(), path.getFillType().fill_rule);
+		recordPush();
+		return true;
+	}
+
+	@Override
 	public int saveLayer(RectF bounds, Paint paint, int flags) {
 		int count = save();
 		if (paint != null && paint.getAlpha() < 255) {

@@ -606,6 +606,32 @@ public class Canvas {
 		}
 	}
 
+	public boolean clipOutRect(Rect rect) {
+		return clipOutRect((float)rect.left, rect.top, rect.right, rect.bottom);
+	}
+
+	public boolean clipOutRect(RectF rect) {
+		return clipOutRect(rect.left, rect.top, rect.right, rect.bottom);
+	}
+
+	public boolean clipOutRect(int left, int top, int right, int bottom) {
+		return clipOutRect((float)left, top, right, bottom);
+	}
+
+	public boolean clipOutRect(float left, float top, float right, float bottom) {
+		synchronized (bitmap) {
+			gsk_canvas.snapshot = bitmap.getSnapshot();
+			return gsk_canvas.clipOutRect(left, top, right, bottom);
+		}
+	}
+
+	public boolean clipOutPath(Path path) {
+		synchronized (bitmap) {
+			gsk_canvas.snapshot = bitmap.getSnapshot();
+			return gsk_canvas.clipOutPath(path);
+		}
+	}
+
 	public boolean isHardwareAccelerated() {
 		return false;
 	}
