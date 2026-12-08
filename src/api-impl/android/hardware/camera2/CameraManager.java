@@ -179,4 +179,10 @@ public class CameraManager {
 	static native int nativeOpenCamera(String cameraId);
 
 	static native void nativeCloseCamera(int fd);
+
+	static native int[] nativeStreamOn(int fd, int fourcc, int width, int height);
+
+	static native byte[] nativeDequeueFrame(int fd);
+
+	static native void nativeStreamOff(int fd);
 }

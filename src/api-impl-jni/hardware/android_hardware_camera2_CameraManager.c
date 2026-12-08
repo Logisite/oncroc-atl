@@ -1,3 +1,4 @@
+#include <stdint.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <jni.h>
@@ -131,4 +132,179 @@ JNIEXPORT void JNICALL Java_android_hardware_camera2_CameraManager_nativeCloseCa
 {
 	if (fd >= 0)
 		close(fd);
+}
+
+#include <poll.h>
+#include <sys/mman.h>
+
+typedef struct {
+	int fd;
+	int active;
+	int nbufs;
+	void *mem[8];
+	size_t len[8];
+	uint32_t fourcc;
+	int width;
+	int height;
+} AtlStreamSlot;
+
+#define ATL_STREAM_SLOTS 8
+static AtlStreamSlot atl_streams[ATL_STREAM_SLOTS];
+
+static AtlStreamSlot *atl_find_slot(int fd, int create)
+{
+	int i;
+
+	for (i = 0; i < ATL_STREAM_SLOTS; i++)
+		if (atl_streams[i].active && atl_streams[i].fd == fd)
+			return &atl_streams[i];
+	if (!create)
+		return NULL;
+	for (i = 0; i < ATL_STREAM_SLOTS; i++)
+		if (!atl_streams[i].active) {
+			memset(&atl_streams[i], 0, sizeof(AtlStreamSlot));
+			atl_streams[i].fd = fd;
+			return &atl_streams[i];
+		}
+	return NULL;
+}
+
+JNIEXPORT jintArray JNICALL Java_android_hardware_camera2_CameraManager_nativeStreamOn(JNIEnv *env, jclass class, jint fd, jint fourcc, jint width, jint height)
+{
+	int result[4] = { 0, 0, 0, 0 };
+	struct v4l2_format fmt;
+	struct v4l2_requestbuffers req;
+	AtlStreamSlot *slot;
+	int i;
+
+	memset(&fmt, 0, sizeof(fmt));
+	fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	fmt.fmt.pix.width = (uint32_t)width;
+	fmt.fmt.pix.height = (uint32_t)height;
+	fmt.fmt.pix.pixelformat = (uint32_t)fourcc;
+	fmt.fmt.pix.field = V4L2_FIELD_ANY;
+	if (ioctl(fd, VIDIOC_S_FMT, &fmt) < 0) {
+		result[0] = -errno;
+		goto out;
+	}
+	memset(&req, 0, sizeof(req));
+	req.count = 4;
+	req.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	req.memory = V4L2_MEMORY_MMAP;
+	if (ioctl(fd, VIDIOC_REQBUFS, &req) < 0 || req.count == 0 || req.count > 8) {
+		result[0] = -errno ? -errno : -EIO;
+		goto out;
+	}
+	slot = atl_find_slot(fd, 1);
+	if (!slot) {
+		result[0] = -ENOMEM;
+		goto out;
+	}
+	slot->nbufs = (int)req.count;
+	slot->fourcc = fmt.fmt.pix.pixelformat;
+	slot->width = (int)fmt.fmt.pix.width;
+	slot->height = (int)fmt.fmt.pix.height;
+	for (i = 0; i < slot->nbufs; i++) {
+		struct v4l2_buffer buf;
+
+		memset(&buf, 0, sizeof(buf));
+		buf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+		buf.memory = V4L2_MEMORY_MMAP;
+		buf.index = (uint32_t)i;
+		if (ioctl(fd, VIDIOC_QUERYBUF, &buf) < 0)
+			goto fail;
+		slot->len[i] = buf.length;
+		slot->mem[i] = mmap(NULL, buf.length, PROT_READ | PROT_WRITE,
+			MAP_SHARED, fd, buf.m.offset);
+		if (slot->mem[i] == MAP_FAILED) {
+			slot->mem[i] = NULL;
+			goto fail;
+		}
+		if (ioctl(fd, VIDIOC_QBUF, &buf) < 0)
+			goto fail;
+	}
+	{
+		int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+
+		if (ioctl(fd, VIDIOC_STREAMON, &type) < 0) {
+			result[0] = -errno;
+			goto fail;
+		}
+	}
+	slot->active = 1;
+	result[1] = (int)slot->fourcc;
+	result[2] = slot->width;
+	result[3] = slot->height;
+	goto out;
+
+fail:
+	result[0] = -errno ? -errno : -EIO;
+	if (slot) {
+		for (i = 0; i < slot->nbufs; i++)
+			if (slot->mem[i])
+				munmap(slot->mem[i], slot->len[i]);
+		memset(slot, 0, sizeof(*slot));
+		slot->fd = fd;
+	}
+out:;
+	jintArray out = (*env)->NewIntArray(env, 4);
+
+	if (out)
+		(*env)->SetIntArrayRegion(env, out, 0, 4, result);
+	return out;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_android_hardware_camera2_CameraManager_nativeDequeueFrame(JNIEnv *env, jclass class, jint fd)
+{
+	AtlStreamSlot *slot = atl_find_slot(fd, 0);
+	struct v4l2_buffer buf;
+	struct pollfd pfd;
+	jbyteArray result = NULL;
+	int retries;
+
+	if (!slot || !slot->active)
+		return NULL;
+	pfd.fd = fd;
+	pfd.events = POLLIN;
+	for (retries = 0; retries < 10; retries++) {
+		int rc = poll(&pfd, 1, 200);
+
+		if (rc > 0 && (pfd.revents & POLLIN))
+			break;
+		if (rc == 0)
+			return NULL;
+		if (rc < 0 && errno != EINTR)
+			return NULL;
+	}
+	memset(&buf, 0, sizeof(buf));
+	buf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	buf.memory = V4L2_MEMORY_MMAP;
+	if (ioctl(fd, VIDIOC_DQBUF, &buf) < 0)
+		return NULL;
+	if (buf.index < (uint32_t)slot->nbufs && slot->mem[buf.index]) {
+		result = (*env)->NewByteArray(env, (jsize)buf.bytesused);
+		if (result && buf.bytesused > 0)
+			(*env)->SetByteArrayRegion(env, result, 0,
+				(jsize)buf.bytesused, slot->mem[buf.index]);
+		if (ioctl(fd, VIDIOC_QBUF, &buf) < 0) {
+			/* Buffer lost; the stream will fail on next dequeue. */
+		}
+	}
+	return result;
+}
+
+JNIEXPORT void JNICALL Java_android_hardware_camera2_CameraManager_nativeStreamOff(JNIEnv *env, jclass class, jint fd)
+{
+	AtlStreamSlot *slot = atl_find_slot(fd, 0);
+	int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	int i;
+
+	ioctl(fd, VIDIOC_STREAMOFF, &type);
+	if (!slot)
+		return;
+	for (i = 0; i < slot->nbufs; i++)
+		if (slot->mem[i])
+			munmap(slot->mem[i], slot->len[i]);
+	memset(slot, 0, sizeof(*slot));
+	slot->fd = fd;
 }
