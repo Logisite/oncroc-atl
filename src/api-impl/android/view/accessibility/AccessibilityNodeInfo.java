@@ -305,6 +305,12 @@ public class AccessibilityNodeInfo {
 	private final List<AccessibilityNodeInfo> children = new ArrayList<AccessibilityNodeInfo>();
 	private AccessibilityNodeInfo parent;
 	private View source;
+
+	// Broker routing for nodes that came from another app's
+	// snapshot: source is null, actions go through oncrocd.
+	String brokerTargetPackage;
+	long brokerWindowId;
+	java.util.List<Integer> brokerPath;
 	private boolean recycled;
 
 	private AccessibilityNodeInfo() {
@@ -773,6 +779,8 @@ public class AccessibilityNodeInfo {
 
 	public boolean performAction(int action, Bundle arguments) {
 		checkNotRecycled();
+		if (brokerTargetPackage != null)
+			return AccessibilityManager.performBrokerAction(this, action, arguments);
 		View target = source;
 		if (target == null)
 			return false;
@@ -868,6 +876,68 @@ public class AccessibilityNodeInfo {
 			out.add(this);
 		for (AccessibilityNodeInfo child : children)
 			child.collectByText(text, out);
+	}
+
+	/** Build a broker-mode tree from a daemon snapshot JSON object. */
+	public static AccessibilityNodeInfo fromBrokerJson(org.json.JSONObject json,
+	                                                   String targetPackage, long windowId) {
+		return fromBrokerJson(json, targetPackage, windowId, new ArrayList<Integer>());
+	}
+
+	private static AccessibilityNodeInfo fromBrokerJson(org.json.JSONObject json,
+	                                                    String targetPackage, long windowId,
+	                                                    List<Integer> path) {
+		if (json == null)
+			return null;
+		AccessibilityNodeInfo node = new AccessibilityNodeInfo();
+		node.brokerTargetPackage = targetPackage;
+		node.brokerWindowId = windowId;
+		node.brokerPath = new ArrayList<Integer>(path);
+		node.text = json.optString("text", null);
+		node.contentDescription = json.optString("content_description", null);
+		node.className = json.optString("class_name", null);
+		node.packageName = json.optString("package_name", targetPackage);
+		org.json.JSONArray bounds = json.optJSONArray("bounds_screen");
+		if (bounds != null && bounds.length() == 4)
+			node.boundsInScreen.set(bounds.optInt(0), bounds.optInt(1),
+				bounds.optInt(2), bounds.optInt(3));
+		node.clickable = json.optBoolean("clickable", false);
+		node.longClickable = json.optBoolean("long_clickable", false);
+		node.focusable = json.optBoolean("focusable", false);
+		node.focused = json.optBoolean("focused", false);
+		node.enabled = json.optBoolean("enabled", true);
+		node.visibleToUser = json.optBoolean("visible_to_user", true);
+		node.editable = json.optBoolean("editable", false);
+		node.checkable = json.optBoolean("checkable", false);
+		node.checked = json.optBoolean("checked", false);
+		node.scrollable = json.optBoolean("scrollable", false);
+		node.windowId = (int) windowId;
+		org.json.JSONArray children = json.optJSONArray("children");
+		if (children != null) {
+			for (int i = 0; i < children.length(); i++) {
+				List<Integer> childPath = new ArrayList<Integer>(path);
+				childPath.add(i);
+				AccessibilityNodeInfo child = fromBrokerJson(
+					children.optJSONObject(i), targetPackage, windowId, childPath);
+				if (child != null) {
+					child.parent = node;
+					node.children.add(child);
+				}
+			}
+		}
+		return node;
+	}
+
+	String brokerTargetPackage() {
+		return brokerTargetPackage;
+	}
+
+	long brokerWindowId() {
+		return brokerWindowId;
+	}
+
+	java.util.List<Integer> brokerPath() {
+		return brokerPath;
 	}
 
 	@Override

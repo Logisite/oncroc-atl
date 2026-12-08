@@ -119,6 +119,7 @@ public abstract class AccessibilityService extends Service {
 		List<AccessibilityWindowInfo> result = new ArrayList<AccessibilityWindowInfo>();
 		for (View decor : AccessibilityManager.getWindowDecors())
 			result.add(AccessibilityManager.createWindowInfo(decor));
+		result.addAll(AccessibilityManager.listBrokerWindows());
 		return result;
 	}
 

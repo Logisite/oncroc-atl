@@ -2,10 +2,18 @@ package android.view.accessibility;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.OncrocBridge;
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.os.Handler;
 import android.view.View;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /* Registry and dispatch hub for accessibility services in
  * this process. Services register from AccessibilityService
@@ -34,6 +42,12 @@ public class AccessibilityManager {
 	private static final List<TouchExplorationStateChangeListener> TOUCH_LISTENERS =
 		Collections.synchronizedList(new ArrayList<TouchExplorationStateChangeListener>());
 
+	private static final Map<AccessibilityService, BrokerPoller> POLLERS =
+		Collections.synchronizedMap(new HashMap<AccessibilityService, BrokerPoller>());
+	private static final Map<Integer, Long> LAST_SNAPSHOT_PUSH =
+		Collections.synchronizedMap(new HashMap<Integer, Long>());
+	private static Handler brokerHandler;
+
 	public static void registerService(AccessibilityService service) {
 		if (service == null)
 			return;
@@ -45,9 +59,282 @@ public class AccessibilityManager {
 		}
 		if (wasEmpty)
 			notifyStateChanged(true);
+		if (OncrocBridge.daemonMode()) {
+			declareToDaemon(service);
+			startPoller(service);
+		}
+	}
+
+	private static void declareToDaemon(AccessibilityService service) {
+		try {
+			AccessibilityServiceInfo info = service.getServiceInfo();
+			JSONObject req = new JSONObject();
+			req.put("type", "declare_accessibility_service");
+			req.put("package", OncrocBridge.packageName());
+			req.put("event_types", info != null ? info.eventTypes : -1);
+			req.put("can_retrieve_content", info != null && info.canRetrieveWindowContent());
+			OncrocBridge.callObject(req);
+		} catch (Exception e) {
+			System.out.println("oncroc a11y: declare failed: " + e);
+		}
+	}
+
+	private static void startPoller(AccessibilityService service) {
+		synchronized (POLLERS) {
+			if (POLLERS.containsKey(service))
+				return;
+			if (brokerHandler == null)
+				brokerHandler = new Handler();
+			BrokerPoller poller = new BrokerPoller(service);
+			POLLERS.put(service, poller);
+			brokerHandler.post(poller);
+		}
+	}
+
+	private static void stopPoller(AccessibilityService service) {
+		BrokerPoller poller;
+		synchronized (POLLERS) {
+			poller = POLLERS.remove(service);
+		}
+		if (poller != null && brokerHandler != null)
+			brokerHandler.removeCallbacks(poller);
+	}
+
+	/** Per-service cross-app event poller (250 ms cadence). */
+	private static class BrokerPoller implements Runnable {
+		private final AccessibilityService service;
+		private long lastSeq;
+
+		BrokerPoller(AccessibilityService service) {
+			this.service = service;
+		}
+
+		public void run() {
+			synchronized (SERVICES) {
+				if (!SERVICES.contains(service))
+					return;
+			}
+			try {
+				JSONObject req = new JSONObject();
+				req.put("type", "poll_accessibility_events");
+				req.put("package", OncrocBridge.packageName());
+				req.put("since_seq", lastSeq);
+				JSONObject resp = OncrocBridge.callObject(req);
+				JSONArray items = resp.optJSONArray("items");
+				if (items != null) {
+					for (int i = 0; i < items.length(); i++) {
+						JSONObject item = items.optJSONObject(i);
+						if (item == null)
+							continue;
+						lastSeq = item.optLong("seq", lastSeq);
+						AccessibilityEvent event = AccessibilityEvent.obtain(
+							item.optInt("event_type", 0));
+						event.setClassName(item.optString("class_name", null));
+						event.setPackageName(item.optString("package_name", null));
+						String text = item.optString("text", null);
+						if (text != null)
+							event.getText().add(text);
+						event.setWindowId(item.optInt("window_id", -1));
+						service.onAccessibilityEvent(event);
+						event.recycle();
+					}
+				}
+			} catch (Exception e) {
+				System.out.println("oncroc a11y: poll failed: " + e);
+			}
+			if (brokerHandler != null)
+				brokerHandler.postDelayed(this, 250);
+		}
+	}
+
+	public static AccessibilityNodeInfo fetchBrokerRoot(String targetPackage, long windowId) {
+		if (!OncrocBridge.daemonMode())
+			return null;
+		try {
+			JSONObject req = new JSONObject();
+			req.put("type", "get_accessibility_window");
+			req.put("package", OncrocBridge.packageName());
+			req.put("target_package", targetPackage);
+			req.put("window_id", windowId);
+			JSONObject resp = OncrocBridge.callObject(req);
+			JSONObject window = resp.optJSONObject("window");
+			if (window == null)
+				return null;
+			return AccessibilityNodeInfo.fromBrokerJson(
+				window.optJSONObject("root"), targetPackage, windowId);
+		} catch (Exception e) {
+			System.out.println("oncroc a11y: fetch root failed: " + e);
+			return null;
+		}
+	}
+
+	public static List<AccessibilityWindowInfo> listBrokerWindows() {
+		List<AccessibilityWindowInfo> result = new ArrayList<AccessibilityWindowInfo>();
+		if (!OncrocBridge.daemonMode())
+			return result;
+		try {
+			JSONObject req = new JSONObject();
+			req.put("type", "list_all_accessibility_windows");
+			req.put("package", OncrocBridge.packageName());
+			JSONArray items = OncrocBridge.callObject(req).optJSONArray("items");
+			if (items != null) {
+				String own = OncrocBridge.packageName();
+				for (int i = 0; i < items.length(); i++) {
+					JSONObject item = items.optJSONObject(i);
+					if (item == null || own.equals(item.optString("package", null)))
+						continue;
+					AccessibilityWindowInfo info = AccessibilityWindowInfo.fromBrokerJson(item);
+					if (info != null)
+						result.add(info);
+				}
+			}
+		} catch (Exception e) {
+			System.out.println("oncroc a11y: list windows failed: " + e);
+		}
+		return result;
+	}
+
+	public static boolean performBrokerAction(AccessibilityNodeInfo node, int action,
+	                                          Bundle arguments) {
+		if (!OncrocBridge.daemonMode())
+			return false;
+		try {
+			JSONObject req = new JSONObject();
+			req.put("type", "enqueue_accessibility_action");
+			req.put("package", OncrocBridge.packageName());
+			req.put("target_package", node.brokerTargetPackage());
+			req.put("window_id", node.brokerWindowId());
+			JSONArray path = new JSONArray();
+			for (Integer index : node.brokerPath())
+				path.put(index);
+			req.put("node_path", path);
+			req.put("action", action);
+			JSONArray args = new JSONArray();
+			if (arguments != null) {
+				for (String key : arguments.keySet()) {
+					Object value = arguments.get(key);
+					JSONArray pair = new JSONArray();
+					pair.put(key);
+					pair.put(value != null ? value.toString() : "");
+					args.put(pair);
+				}
+			}
+			req.put("args", args);
+			JSONObject resp = OncrocBridge.callObject(req);
+			long id = resp.optLong("id", -1);
+			if (id < 0)
+				return false;
+			long deadline = System.currentTimeMillis() + 3000;
+			while (System.currentTimeMillis() < deadline) {
+				JSONObject poll = new JSONObject();
+				poll.put("type", "get_accessibility_action_result");
+				poll.put("package", OncrocBridge.packageName());
+				poll.put("id", id);
+				JSONObject result = OncrocBridge.callObject(poll);
+				if (!result.isNull("completed"))
+					return result.optBoolean("completed", false);
+				Thread.sleep(100);
+			}
+			return false;
+		} catch (Exception e) {
+			System.out.println("oncroc a11y: broker action failed: " + e);
+			return false;
+		}
+	}
+
+	private static JSONObject nodeToJson(AccessibilityNodeInfo node) {
+		JSONObject json = new JSONObject();
+		try {
+			json.put("text", node.getText());
+			json.put("content_description", node.getContentDescription());
+			json.put("class_name", node.getClassName());
+			json.put("package_name", node.getPackageName());
+			Rect bounds = new Rect();
+			node.getBoundsInScreen(bounds);
+			JSONArray boundsArray = new JSONArray();
+			boundsArray.put(bounds.left);
+			boundsArray.put(bounds.top);
+			boundsArray.put(bounds.right);
+			boundsArray.put(bounds.bottom);
+			json.put("bounds_screen", boundsArray);
+			json.put("clickable", node.isClickable());
+			json.put("long_clickable", node.isLongClickable());
+			json.put("focusable", node.isFocusable());
+			json.put("focused", node.isFocused());
+			json.put("enabled", node.isEnabled());
+			json.put("visible_to_user", node.isVisibleToUser());
+			json.put("editable", node.isEditable());
+			json.put("checkable", node.isCheckable());
+			json.put("checked", node.isChecked());
+			json.put("scrollable", node.isScrollable());
+			JSONArray children = new JSONArray();
+			for (int i = 0; i < node.getChildCount(); i++) {
+				AccessibilityNodeInfo child = node.getChild(i);
+				if (child != null)
+					children.put(nodeToJson(child));
+			}
+			json.put("children", children);
+		} catch (Exception e) {
+			System.out.println("oncroc a11y: node serialize failed: " + e);
+		}
+		return json;
+	}
+
+	public static void pushWindowSnapshot(View decor) {
+		if (decor == null || !OncrocBridge.daemonMode())
+			return;
+		try {
+			AccessibilityNodeInfo root = AccessibilityNodeInfo.obtain(decor);
+			if (root == null)
+				return;
+			JSONObject req = new JSONObject();
+			req.put("type", "push_window_snapshot");
+			req.put("package", OncrocBridge.packageName());
+			req.put("window_id", System.identityHashCode(decor));
+			if (decor.getContext() instanceof android.app.Activity)
+				req.put("title", ((android.app.Activity) decor.getContext()).getTitle());
+			req.put("root", nodeToJson(root));
+			OncrocBridge.callObject(req);
+		} catch (Exception e) {
+			System.out.println("oncroc a11y: snapshot push failed: " + e);
+		}
+	}
+
+	private static void pushSnapshotThrottled(View decor) {
+		if (decor == null || !OncrocBridge.daemonMode())
+			return;
+		int key = System.identityHashCode(decor);
+		long now = System.currentTimeMillis();
+		synchronized (LAST_SNAPSHOT_PUSH) {
+			Long last = LAST_SNAPSHOT_PUSH.get(key);
+			if (last != null && now - last < 250)
+				return;
+			LAST_SNAPSHOT_PUSH.put(key, now);
+		}
+		pushWindowSnapshot(decor);
+	}
+
+	private static void forwardEventToDaemon(AccessibilityEvent event) {
+		if (!OncrocBridge.daemonMode())
+			return;
+		try {
+			JSONObject req = new JSONObject();
+			req.put("type", "push_accessibility_event");
+			req.put("package", OncrocBridge.packageName());
+			req.put("event_type", event.getEventType());
+			req.put("class_name", event.getClassName());
+			CharSequence text = !event.getText().isEmpty()
+				? event.getText().get(0) : event.getContentDescription();
+			req.put("text", text != null ? text.toString() : JSONObject.NULL);
+			req.put("window_id", event.getWindowId());
+			OncrocBridge.callObject(req);
+		} catch (Exception e) {
+			System.out.println("oncroc a11y: event forward failed: " + e);
+		}
 	}
 
 	public static void unregisterService(AccessibilityService service) {
+		stopPoller(service);
 		boolean becameEmpty;
 		synchronized (SERVICES) {
 			SERVICES.remove(service);
@@ -64,6 +351,7 @@ public class AccessibilityManager {
 			if (!WINDOW_DECORS.contains(decor))
 				WINDOW_DECORS.add(decor);
 		}
+		pushWindowSnapshot(decor);
 	}
 
 	public static AccessibilityWindowInfo createWindowInfo(View decor) {
@@ -103,6 +391,9 @@ public class AccessibilityManager {
 			snapshot = new ArrayList<AccessibilityService>(SERVICES);
 		}
 		int type = event.getEventType();
+		if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+		        || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+			pushSnapshotThrottled(getActiveWindowDecor());
 		try {
 			for (AccessibilityService service : snapshot) {
 				AccessibilityServiceInfo info = service.getServiceInfo();
@@ -112,6 +403,7 @@ public class AccessibilityManager {
 					service.onAccessibilityEvent(event);
 			}
 		} finally {
+			forwardEventToDaemon(event);
 			// Synchronous in-process delivery: services must
 			// copy anything they retain beyond the callback.
 			event.recycle();
