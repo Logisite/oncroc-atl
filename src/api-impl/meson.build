@@ -252,6 +252,8 @@ srcs = [
 	'android/graphics/BlurMaskFilter.java',
 	'android/graphics/Camera.java',
 	'android/graphics/Canvas.java',
+	'android/graphics/RecordingCanvas.java',
+	'android/graphics/RenderNode.java',
 	'android/graphics/Color.java',
 	'android/graphics/ColorFilter.java',
 	'android/graphics/ColorMatrix.java',

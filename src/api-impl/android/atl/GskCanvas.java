@@ -11,7 +11,7 @@ import java.util.Stack;
  * GskCanvas:
  *   - implements Canvas for onscreen rendering inside GTKs snapshot function
  */
-public class GskCanvas extends DisplayListCanvas {
+public class GskCanvas extends RecordingCanvas {
 	public long snapshot;
 	private int[] push_history = null;
 	private Stack<Matrix> state_stack = new Stack<>();
@@ -226,6 +226,14 @@ public class GskCanvas extends DisplayListCanvas {
 	@Override
 	public void drawRenderNode(RenderNode node) {
 		native_drawRenderNode(snapshot, node.getGskNode());
+	}
+
+	@Override
+	public void drawRenderNode(android.graphics.RenderNode node) {
+		/* Route through the view.RenderNode overload so the
+		 * display-list child tracking in RenderNode.start()
+		 * still sees it and patch updates keep working. */
+		drawRenderNode(node.getViewNode());
 	}
 
 	protected native void native_drawBitmap(long snapshot, long texture, int x, int y, int width, int height, long paint);
