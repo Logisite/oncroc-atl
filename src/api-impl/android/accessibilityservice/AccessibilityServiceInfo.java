@@ -41,6 +41,12 @@ public class AccessibilityServiceInfo implements Parcelable {
 	public static final int FLAG_REQUEST_FILTER_KEY_EVENTS = 0x00000020;
 	public static final int FLAG_RETRIEVE_INTERACTIVE_WINDOWS = 0x00000040;
 	public static final int FLAG_ENABLE_ACCESSIBILITY_VOLUME = 0x00000080;
+	public static final int FLAG_REQUEST_ACCESSIBILITY_BUTTON = 0x00000100;
+	public static final int FLAG_REQUEST_FINGERPRINT_GESTURES = 0x00000200;
+	public static final int FLAG_REQUEST_SHORTCUT_WARNING_DIALOG_SPOKEN_FEEDBACK = 0x00000400;
+	public static final int FLAG_REQUEST_MULTI_FINGER_GESTURES = 0x00001000;
+	public static final int FLAG_REQUEST_2_FINGER_PASSTHROUGH = 0x00002000;
+	public static final int FLAG_INPUT_METHOD_EDITOR = 0x00008000;
 
 	public int eventTypes;
 	public int feedbackType;
@@ -105,6 +111,12 @@ public class AccessibilityServiceInfo implements Parcelable {
 
 	public int getCapabilities() {
 		return capabilities;
+	}
+
+	/* Framework-side capability adjustment ( ATL meta-data
+	 * parsing); not part of the public SDK surface. */
+	public void setCapabilities(int capabilities) {
+		this.capabilities = capabilities;
 	}
 
 	public ResolveInfo getResolveInfo() {

@@ -180,6 +180,7 @@ public final class ATLLoadedApp {
 			}
 			application.atl_attach_base_context(new ContextImpl(
 			    this.createDefaultResources(), this, pkg.applicationInfo.theme));
+			bindAccessibilityServices();
 			// HACK: Set WhatsApp's custom logging mechanism to verbose for easier debugging.
 			// Should be removed again once WhatsApp is fully supported
 			try {
@@ -315,4 +316,59 @@ public final class ATLLoadedApp {
 	public long getNativeWindow() {
 		return this.application == null ? 0 : this.application.native_window;
 	}
+
+	/* Instantiate manifest-declared accessibility services
+	 * (meta-data key android.accessibilityservice), parse
+	 * their service info from the referenced XML, and
+	 * connect them. Enablement consent is enforced by the
+	 * daemon broker for cross-app access and by the
+	 * manager's daemon-enabled gate for local delivery;
+	 * instantiation itself mirrors startService. */
+	private void bindAccessibilityServices() {
+		if (pkg == null || pkg.services == null)
+			return;
+		for (PackageParser.Service service : pkg.services) {
+			try {
+				if (service.info == null || service.info.metaData == null
+				        || !service.info.metaData.containsKey("android.accessibilityservice"))
+					continue;
+				final String className = service.className;
+				final int metaDataRes = service.info.metaData.getInt(
+					"android.accessibilityservice", 0);
+				new Handler(Looper.getMainLooper()).post(new Runnable() {
+					@Override
+					public void run() {
+						try {
+							if (running_services.containsKey(className))
+								return;
+							Class<? extends android.accessibilityservice.AccessibilityService> cls =
+								ATLLoadedApp.this.loadClass(className)
+									.asSubclass(android.accessibilityservice.AccessibilityService.class);
+							android.accessibilityservice.AccessibilityService accessibilityService =
+								cls.getConstructor().newInstance();
+							ContextImpl serviceContext = new ContextImpl(
+								ATLLoadedApp.this.createDefaultResources(), ATLLoadedApp.this,
+								pkg.applicationInfo.theme);
+							accessibilityService.attachBaseContext(serviceContext);
+							if (metaDataRes != 0) {
+								android.content.res.XmlResourceParser parser =
+									serviceContext.getResources().getXml(metaDataRes);
+								accessibilityService.setServiceInfo(
+									android.view.accessibility.AccessibilityManager
+										.parseServiceInfo(parser));
+							}
+							accessibilityService.onCreate();
+							running_services.put(className, accessibilityService);
+							Slog.i(TAG, "bound accessibility service " + className);
+						} catch (Exception e) {
+							Slog.e(TAG, "failed to bind accessibility service " + className, e);
+						}
+					}
+				});
+			} catch (Exception e) {
+				Slog.e(TAG, "accessibility service scan failed for " + service.className, e);
+			}
+		}
+	}
+
 }

@@ -42,6 +42,8 @@ public class AccessibilityManager {
 	private static final List<TouchExplorationStateChangeListener> TOUCH_LISTENERS =
 		Collections.synchronizedList(new ArrayList<TouchExplorationStateChangeListener>());
 
+	private static final Map<AccessibilityService, Boolean> DAEMON_ENABLED =
+		Collections.synchronizedMap(new HashMap<AccessibilityService, Boolean>());
 	private static final Map<AccessibilityService, BrokerPoller> POLLERS =
 		Collections.synchronizedMap(new HashMap<AccessibilityService, BrokerPoller>());
 	private static final Map<Integer, Long> LAST_SNAPSHOT_PUSH =
@@ -73,9 +75,11 @@ public class AccessibilityManager {
 			req.put("package", OncrocBridge.packageName());
 			req.put("event_types", info != null ? info.eventTypes : -1);
 			req.put("can_retrieve_content", info != null && info.canRetrieveWindowContent());
-			OncrocBridge.callObject(req);
+			org.json.JSONObject resp = OncrocBridge.callObject(req);
+			DAEMON_ENABLED.put(service, resp.optBoolean("enabled", false));
 		} catch (Exception e) {
 			System.out.println("oncroc a11y: declare failed: " + e);
+			DAEMON_ENABLED.put(service, Boolean.FALSE);
 		}
 	}
 
@@ -335,6 +339,7 @@ public class AccessibilityManager {
 
 	public static void unregisterService(AccessibilityService service) {
 		stopPoller(service);
+		DAEMON_ENABLED.remove(service);
 		boolean becameEmpty;
 		synchronized (SERVICES) {
 			SERVICES.remove(service);
@@ -396,6 +401,9 @@ public class AccessibilityManager {
 			pushSnapshotThrottled(getActiveWindowDecor());
 		try {
 			for (AccessibilityService service : snapshot) {
+				if (OncrocBridge.daemonMode()
+				        && Boolean.FALSE.equals(DAEMON_ENABLED.get(service)))
+					continue;
 				AccessibilityServiceInfo info = service.getServiceInfo();
 				int eventTypes = info != null ? info.eventTypes : AccessibilityEvent.TYPES_ALL_MASK;
 				if (eventTypes == AccessibilityEvent.TYPES_ALL_MASK
@@ -472,4 +480,141 @@ public class AccessibilityManager {
 			return TOUCH_LISTENERS.remove(listener);
 		}
 	}
+
+	/** Parse an accessibility-service meta-data XML document
+	 * into service info. Attribute values are the pipe-
+	 * separated name forms AOSP accepts. */
+	public static AccessibilityServiceInfo parseServiceInfo(
+	        android.content.res.XmlResourceParser parser) {
+		AccessibilityServiceInfo info = new AccessibilityServiceInfo();
+		if (parser == null)
+			return info;
+		String ns = "http://schemas.android.com/apk/res/android";
+		try {
+			int eventType;
+			while ((eventType = parser.next()) != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+				if (eventType != org.xmlpull.v1.XmlPullParser.START_TAG)
+					continue;
+				String eventTypes = parser.getAttributeValue(ns, "eventTypes");
+				if (eventTypes != null)
+					info.eventTypes = parseEventTypes(eventTypes);
+				String feedback = parser.getAttributeValue(ns, "feedbackType");
+				if (feedback != null)
+					info.feedbackType = parseFeedback(feedback);
+				String flags = parser.getAttributeValue(ns, "flags");
+				if (flags != null)
+					info.flags = parseFlags(flags);
+				String timeout = parser.getAttributeValue(ns, "notificationTimeout");
+				if (timeout != null) {
+					try {
+						info.notificationTimeout = Long.parseLong(timeout.trim());
+					} catch (NumberFormatException ignored) {
+					}
+				}
+				String canRetrieve = parser.getAttributeValue(ns, "canRetrieveWindowContent");
+				if (canRetrieve != null && !Boolean.parseBoolean(canRetrieve.trim()))
+					info.setCapabilities(info.getCapabilities()
+						& ~AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT);
+				String settings = parser.getAttributeValue(ns, "settingsActivity");
+				if (settings != null)
+					info.settingsActivityName = settings;
+				String packages = parser.getAttributeValue(ns, "packageNames");
+				if (packages != null) {
+					info.packageNames = new ArrayList<String>();
+					for (String name : packages.split("\\|"))
+						if (!name.trim().isEmpty())
+							info.packageNames.add(name.trim());
+				}
+				break;
+			}
+		} catch (Exception e) {
+			System.out.println("oncroc a11y: service info parse failed: " + e);
+		}
+		return info;
+	}
+
+	private static int parseEventTypes(String value) {
+		int mask = 0;
+		for (String name : value.split("\\|")) {
+			String trimmed = name.trim();
+			if (trimmed.equals("all"))
+				return -1;
+			mask |= eventTypeByName(trimmed);
+		}
+		return mask;
+	}
+
+	private static int eventTypeByName(String name) {
+		switch (name) {
+		case "typeViewClicked": return AccessibilityEvent.TYPE_VIEW_CLICKED;
+		case "typeViewLongClicked": return AccessibilityEvent.TYPE_VIEW_LONG_CLICKED;
+		case "typeViewSelected": return AccessibilityEvent.TYPE_VIEW_SELECTED;
+		case "typeViewFocused": return AccessibilityEvent.TYPE_VIEW_FOCUSED;
+		case "typeViewTextChanged": return AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED;
+		case "typeWindowStateChanged": return AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+		case "typeNotificationStateChanged": return AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED;
+		case "typeViewHoverEnter": return AccessibilityEvent.TYPE_VIEW_HOVER_ENTER;
+		case "typeViewHoverExit": return AccessibilityEvent.TYPE_VIEW_HOVER_EXIT;
+		case "typeTouchExplorationGestureStart": return AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_START;
+		case "typeTouchExplorationGestureEnd": return AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_END;
+		case "typeWindowContentChanged": return AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
+		case "typeViewScrolled": return AccessibilityEvent.TYPE_VIEW_SCROLLED;
+		case "typeViewTextSelectionChanged": return AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED;
+		case "typeAnnouncement": return AccessibilityEvent.TYPE_ANNOUNCEMENT;
+		case "typeViewAccessibilityFocused": return AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED;
+		case "typeViewAccessibilityFocusCleared": return AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED;
+		case "typeViewTextTraversedAtMovementGranularity": return AccessibilityEvent.TYPE_VIEW_TEXT_TRAVERSED_AT_MOVEMENT_GRANULARITY;
+		case "typeGestureDetectionStart": return AccessibilityEvent.TYPE_GESTURE_DETECTION_START;
+		case "typeGestureDetectionEnd": return AccessibilityEvent.TYPE_GESTURE_DETECTION_END;
+		case "typeTouchInteractionStart": return AccessibilityEvent.TYPE_TOUCH_INTERACTION_START;
+		case "typeTouchInteractionEnd": return AccessibilityEvent.TYPE_TOUCH_INTERACTION_END;
+		case "typeWindowsChanged": return AccessibilityEvent.TYPE_WINDOWS_CHANGED;
+		case "typeViewContextClicked": return AccessibilityEvent.TYPE_VIEW_CONTEXT_CLICKED;
+		case "typeAssistReadingContext": return AccessibilityEvent.TYPE_ASSIST_READING_CONTEXT;
+		case "typeSpeechStateChange": return AccessibilityEvent.TYPE_SPEECH_STATE_CHANGE;
+		case "typeViewTargetedByScroll": return AccessibilityEvent.TYPE_VIEW_TARGETED_BY_SCROLL;
+		default: return 0;
+		}
+	}
+
+	private static int parseFeedback(String value) {
+		int mask = 0;
+		for (String name : value.split("\\|")) {
+			switch (name.trim()) {
+			case "feedbackSpoken": mask |= AccessibilityServiceInfo.FEEDBACK_SPOKEN; break;
+			case "feedbackHaptic": mask |= AccessibilityServiceInfo.FEEDBACK_HAPTIC; break;
+			case "feedbackAudible": mask |= AccessibilityServiceInfo.FEEDBACK_AUDIBLE; break;
+			case "feedbackVisual": mask |= AccessibilityServiceInfo.FEEDBACK_VISUAL; break;
+			case "feedbackGeneric": mask |= AccessibilityServiceInfo.FEEDBACK_GENERIC; break;
+			case "feedbackBraille": mask |= AccessibilityServiceInfo.FEEDBACK_BRAILLE; break;
+			case "feedbackAll": return AccessibilityServiceInfo.FEEDBACK_ALL_MASK;
+			default: break;
+			}
+		}
+		return mask;
+	}
+
+	private static int parseFlags(String value) {
+		int mask = 0;
+		for (String name : value.split("\\|")) {
+			switch (name.trim()) {
+			case "flagRequestTouchExplorationMode": mask |= AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE; break;
+			case "flagIncludeNotImportantViews": mask |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS; break;
+			case "flagRequestEnhancedWebAccessibility": mask |= AccessibilityServiceInfo.FLAG_REQUEST_ENHANCED_WEB_ACCESSIBILITY; break;
+			case "flagReportViewIds": mask |= AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS; break;
+			case "flagRequestFilterKeyEvents": mask |= AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS; break;
+			case "flagRetrieveInteractiveWindows": mask |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS; break;
+			case "flagEnableAccessibilityVolume": mask |= AccessibilityServiceInfo.FLAG_ENABLE_ACCESSIBILITY_VOLUME; break;
+			case "flagRequestAccessibilityButton": mask |= AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON; break;
+			case "flagRequestFingerprintGestures": mask |= AccessibilityServiceInfo.FLAG_REQUEST_FINGERPRINT_GESTURES; break;
+			case "flagRequestShortcutWarningDialogSpokenFeedback": mask |= AccessibilityServiceInfo.FLAG_REQUEST_SHORTCUT_WARNING_DIALOG_SPOKEN_FEEDBACK; break;
+			case "flagRequestMultiFingerGestures": mask |= AccessibilityServiceInfo.FLAG_REQUEST_MULTI_FINGER_GESTURES; break;
+			case "flagRequest2FingerPassthrough": mask |= AccessibilityServiceInfo.FLAG_REQUEST_2_FINGER_PASSTHROUGH; break;
+			case "flagInputMethodEditor": mask |= AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR; break;
+			default: break;
+			}
+		}
+		return mask;
+	}
+
 }

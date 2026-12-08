@@ -75,7 +75,8 @@ public abstract class AccessibilityService extends Service {
 	@Override
 	public void onCreate() {
 		super.onCreate();
-		serviceInfo = new AccessibilityServiceInfo();
+		if (serviceInfo == null)
+			serviceInfo = new AccessibilityServiceInfo();
 		AccessibilityManager.registerService(this);
 		onServiceConnected();
 	}
