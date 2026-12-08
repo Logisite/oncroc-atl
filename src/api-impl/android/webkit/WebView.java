@@ -2,9 +2,12 @@ package android.webkit;
 
 import android.atl.annotation.Export;
 import android.content.Context;
+import android.content.Intent;
+import android.os.Environment;
 import android.content.res.AssetManager;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.util.AttributeSet;
 import android.util.Base64;
 import android.view.MotionEvent;
@@ -15,7 +18,11 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.List;
+import java.io.File;
+import java.net.URLDecoder;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.lang.reflect.Array;
 import java.lang.reflect.Method;
 
@@ -40,6 +47,11 @@ public class WebView extends ViewGroup {
 	private boolean destroyed;
 	private final ArrayDeque<ValueCallback<String>> pendingJsCallbacks = new ArrayDeque<ValueCallback<String>>();
 	private final Map<String, Object> javascriptInterfaces = new LinkedHashMap<String, Object>();
+	private ValueCallback<Uri[]> pendingFileChooserCallback;
+	private int pendingFileChooserId = -1;
+	private int nextFileChooserId = 1;
+	private final Set<String> sslFailedUris = new HashSet<String>();
+	private boolean fullscreenActive;
 
 	public WebView(Context context) {
 		this(context, null);
@@ -205,6 +217,12 @@ public class WebView extends ViewGroup {
 	void internalLoadFailed(String url, int errorCode, String description) {
 		if (webViewClient == null)
 			return;
+		// TLS failures already reported through
+		// onReceivedSslError must not double-report here.
+		synchronized (sslFailedUris) {
+			if (url != null && sslFailedUris.remove(url))
+				return;
+		}
 		ResourceRequest request = new ResourceRequest(url != null ? Uri.parse(url) : null,
 			true, false, false, "GET", null);
 		webViewClient.onReceivedError(this, request, new ResourceError(errorCode, description));
@@ -893,6 +911,197 @@ public class WebView extends ViewGroup {
 		}
 	}
 
+	// Returns -1 when no chrome client is installed (the
+	// native side then shows its default picker), -2 when
+	// the client declined (native cancels), or a positive
+	// request id whose completion arrives through the
+	// ValueCallback below.
+	@Export
+	int internalRunFileChooser(String[] acceptTypes, boolean multiple) {
+		if (webChromeClient == null)
+			return -1;
+		final int requestId = nextFileChooserId++;
+		ValueCallback<Uri[]> callback = new ValueCallback<Uri[]>() {
+			public void onReceiveValue(Uri[] uris) {
+				completeFileChooser(requestId, uris);
+			}
+		};
+		boolean handled = webChromeClient.onShowFileChooser(this, callback,
+			new FileChooserParamsImpl(acceptTypes, multiple));
+		if (!handled)
+			return -2;
+		pendingFileChooserCallback = callback;
+		pendingFileChooserId = requestId;
+		return requestId;
+	}
+
+	private void completeFileChooser(int requestId, Uri[] uris) {
+		if (requestId != pendingFileChooserId)
+			return;
+		pendingFileChooserCallback = null;
+		pendingFileChooserId = -1;
+		String[] paths = null;
+		if (uris != null && uris.length > 0) {
+			paths = new String[uris.length];
+			for (int i = 0; i < uris.length; i++)
+				paths[i] = uris[i] != null ? uris[i].toString() : null;
+		}
+		native_completeFileChooser(requestId, paths);
+	}
+
+	private static final class FileChooserParamsImpl extends WebChromeClient.FileChooserParams {
+		private final String[] acceptTypes;
+		private final boolean multiple;
+
+		FileChooserParamsImpl(String[] acceptTypes, boolean multiple) {
+			this.acceptTypes = acceptTypes != null ? acceptTypes.clone() : new String[0];
+			this.multiple = multiple;
+		}
+
+		public int getMode() {
+			return multiple ? MODE_OPEN_MULTIPLE : MODE_OPEN;
+		}
+
+		public String[] getAcceptTypes() {
+			return acceptTypes.clone();
+		}
+
+		public boolean isCaptureEnabled() {
+			return false;
+		}
+
+		public Intent createIntent() {
+			Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+			String type = acceptTypes.length > 0 && acceptTypes[0] != null ? acceptTypes[0] : "*/*";
+			intent.setType(type);
+			intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
+			return intent;
+		}
+	}
+
+	@Export
+	boolean internalReceivedSslError(String url, int primaryError) {
+		if (webViewClient == null)
+			return false;
+		final boolean[] proceed = new boolean[1];
+		SslErrorHandler handler = new SslErrorHandler() {
+			public void proceed() {
+				proceed[0] = true;
+			}
+
+			public void cancel() {
+				proceed[0] = false;
+			}
+		};
+		webViewClient.onReceivedSslError(this, handler, new SslError(url, primaryError));
+		if (!proceed[0] && url != null) {
+			synchronized (sslFailedUris) {
+				sslFailedUris.add(url);
+			}
+		}
+		return proceed[0];
+	}
+
+	// Picks the destination for a download after the
+	// DownloadListener has seen it, mirroring Android's
+	// public Downloads directory placement. Returns null
+	// to cancel the download.
+	@Export
+	String internalDownloadStarted(String url, String userAgent, String contentDisposition,
+	                                String mimeType, long contentLength) {
+		if (downloadListener == null)
+			return null;
+		downloadListener.onDownloadStart(url, userAgent, contentDisposition, mimeType, contentLength);
+		String fileName = fileNameFromDisposition(contentDisposition);
+		if (fileName == null)
+			fileName = fileNameFromUrl(url);
+		File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+		dir.mkdirs();
+		File dest = new File(dir, fileName);
+		int counter = 1;
+		while (dest.exists()) {
+			dest = new File(dir, uniquifiedName(fileName, counter++));
+		}
+		return dest.getAbsolutePath();
+	}
+
+	private static String fileNameFromDisposition(String disposition) {
+		if (disposition == null)
+			return null;
+		String marker = "filename=";
+		int at = disposition.toLowerCase().indexOf(marker);
+		if (at < 0)
+			return null;
+		String rest = disposition.substring(at + marker.length()).trim();
+		if (rest.startsWith("\"")) {
+			int end = rest.indexOf('"', 1);
+			if (end > 1)
+				rest = rest.substring(1, end);
+		} else {
+			int end = rest.indexOf(';');
+			if (end >= 0)
+				rest = rest.substring(0, end);
+		}
+		return sanitizeFileName(rest);
+	}
+
+	private static String fileNameFromUrl(String url) {
+		if (url == null)
+			return "download";
+		String clean = url;
+		int query = clean.indexOf('?');
+		if (query >= 0)
+			clean = clean.substring(0, query);
+		int fragment = clean.indexOf('#');
+		if (fragment >= 0)
+			clean = clean.substring(0, fragment);
+		int slash = clean.lastIndexOf('/');
+		String name = slash >= 0 ? clean.substring(slash + 1) : clean;
+		try {
+			name = URLDecoder.decode(name, "UTF-8");
+		} catch (Exception ignored) {
+		}
+		return sanitizeFileName(name);
+	}
+
+	private static String sanitizeFileName(String name) {
+		if (name == null)
+			return null;
+		String cleaned = name.replace('/', '_').replace('\\', '_').trim();
+		if (cleaned.isEmpty() || cleaned.equals(".") || cleaned.equals(".."))
+			return null;
+		return cleaned;
+	}
+
+	private static String uniquifiedName(String fileName, int counter) {
+		int dot = fileName.lastIndexOf('.');
+		if (dot <= 0)
+			return fileName + " (" + counter + ")";
+		return fileName.substring(0, dot) + " (" + counter + ")" + fileName.substring(dot);
+	}
+
+	@Export
+	boolean internalEnterFullscreen() {
+		if (webChromeClient == null)
+			return false;
+		// A stale flag from an exit the window system did
+		// not report (no exit-fullscreen signal exists in
+		// this WebKit build) must not block re-entry.
+		fullscreenActive = false;
+		fullscreenActive = true;
+		WebChromeClient.CustomViewCallback callback = new WebChromeClient.CustomViewCallback() {
+			public void onCustomViewHidden() {
+				if (!fullscreenActive)
+					return;
+				fullscreenActive = false;
+				if (widget != 0 && !destroyed)
+					native_exitFullscreen(widget);
+			}
+		};
+		webChromeClient.onShowCustomView(this, callback);
+		return true;
+	}
+
 	// directly accessed by androidx WebViewGlueCommunicator to get ClassLoader
 	private static Object getFactory() {
 		return new Object();
@@ -922,5 +1131,7 @@ public class WebView extends ViewGroup {
 	                                         boolean allowFileAccess, int textZoom, int cacheMode,
 	                                         boolean webContentsDebugging);
 	private native void native_setBridgeScript(long widget, String script);
+	private native void native_completeFileChooser(int requestId, String[] uriStrings);
+	private native void native_exitFullscreen(long widget);
 	private static native String native_getDefaultUserAgentNative();
 }

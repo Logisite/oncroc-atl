@@ -181,6 +181,133 @@ static void web_view_progress_notify(WebKitWebView *web_view, GParamSpec *pspec,
 	J__WebView__internalProgressChanged(env, wrapper->jobj, percent);
 }
 
+static GHashTable *pending_file_choosers;
+
+static gboolean run_file_chooser_cb(WebKitWebView *web_view, WebKitFileChooserRequest *request, gpointer user_data)
+{
+	WrapperWidget *wrapper = wrapper_for(web_view);
+	JNIEnv *env = get_jni_env();
+	const gchar * const *mime_types = webkit_file_chooser_request_get_mime_types(request);
+	guint count = 0;
+	guint i;
+	jobjectArray types;
+	jint request_id;
+
+	(void)user_data;
+	while (mime_types && mime_types[count])
+		count++;
+	types = (*env)->NewObjectArray(env, (jsize)count, (*env)->FindClass(env, "java/lang/String"), NULL);
+	for (i = 0; i < count; i++) {
+		jstring value = (*env)->NewStringUTF(env, mime_types[i]);
+
+		(*env)->SetObjectArrayElement(env, types, (jsize)i, value);
+		(*env)->DeleteLocalRef(env, value);
+	}
+	request_id = J__WebView__internalRunFileChooser(env, wrapper->jobj, types,
+		webkit_file_chooser_request_get_select_multiple(request) ? JNI_TRUE : JNI_FALSE);
+	(*env)->DeleteLocalRef(env, types);
+	if (request_id < 0) {
+		if (request_id == -2)
+			webkit_file_chooser_request_cancel(request);
+		return request_id == -2 ? TRUE : FALSE;
+	}
+	if (!pending_file_choosers)
+		pending_file_choosers = g_hash_table_new(g_direct_hash, g_direct_equal);
+	g_object_ref(request);
+	g_hash_table_insert(pending_file_choosers, GINT_TO_POINTER((gint)request_id), request);
+	return TRUE;
+}
+
+static gboolean load_failed_with_tls_errors_cb(WebKitWebView *web_view, const gchar *failing_uri, GTlsCertificate *certificate, guint32 tls_errors, GError *error, gpointer user_data)
+{
+	WrapperWidget *wrapper = wrapper_for(web_view);
+	JNIEnv *env = get_jni_env();
+	int primary_error = 5; /* SSL_INVALID */
+
+	(void)certificate;
+	(void)error;
+	(void)user_data;
+	/* WebKitTLSErrors bit values: bad certificate 1<<0,
+	 * unknown CA 1<<1, expired 1<<2, not yet valid 1<<3. */
+	if (tls_errors & (1u << 2))
+		primary_error = 1; /* SSL_EXPIRED */
+	else if (tls_errors & (1u << 3))
+		primary_error = 0; /* SSL_NOTYETVALID */
+	else if (tls_errors & (1u << 1))
+		primary_error = 3; /* SSL_UNTRUSTED */
+	return J__WebView__internalReceivedSslError(env, wrapper->jobj,
+		failing_uri ? _JSTRING(failing_uri) : NULL, primary_error);
+}
+
+static gboolean enter_fullscreen_cb(WebKitWebView *web_view, gpointer user_data)
+{
+	WrapperWidget *wrapper = wrapper_for(web_view);
+	JNIEnv *env = get_jni_env();
+	jboolean handled;
+
+	(void)user_data;
+	handled = J__WebView__internalEnterFullscreen(env, wrapper->jobj);
+	if (handled) {
+		GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(web_view));
+
+		if (GTK_IS_WINDOW(root))
+			gtk_window_fullscreen(GTK_WINDOW(root));
+	}
+	return handled;
+}
+
+static void download_started_cb(WebKitWebContext *context, WebKitDownload *download, gpointer user_data)
+{
+	WebKitWebView *web_view = webkit_download_get_web_view(download);
+	WebKitURIRequest *request;
+	WebKitURIResponse *response;
+	SoupMessageHeaders *headers;
+	const gchar *uri = "";
+	const gchar *mime_type = NULL;
+	const gchar *disposition = NULL;
+	const gchar *user_agent;
+	jstring destination;
+	WrapperWidget *wrapper;
+	JNIEnv *env;
+
+	(void)context;
+	(void)user_data;
+	if (!web_view) {
+		webkit_download_cancel(download);
+		return;
+	}
+	request = webkit_download_get_request(download);
+	response = webkit_download_get_response(download);
+	if (request && webkit_uri_request_get_uri(request))
+		uri = webkit_uri_request_get_uri(request);
+	if (response)
+		mime_type = webkit_uri_response_get_mime_type(response);
+	headers = response ? webkit_uri_response_get_http_headers(response) : NULL;
+	if (headers)
+		disposition = soup_message_headers_get_one(headers, "Content-Disposition");
+	user_agent = webkit_settings_get_user_agent(webkit_web_view_get_settings(web_view));
+	wrapper = wrapper_for(web_view);
+	env = get_jni_env();
+	destination = J__WebView__internalDownloadStarted(env, wrapper->jobj,
+		_JSTRING(uri), user_agent ? _JSTRING(user_agent) : NULL,
+		disposition ? _JSTRING(disposition) : NULL,
+		mime_type ? _JSTRING(mime_type) : NULL,
+		(jlong)(response ? (gint64)webkit_uri_response_get_content_length(response) : -1));
+	if (!destination) {
+		webkit_download_cancel(download);
+		return;
+	}
+	{
+		const char *path = (*env)->GetStringUTFChars(env, destination, NULL);
+
+		if (path) {
+			webkit_download_set_destination(download, path);
+			(*env)->ReleaseStringUTFChars(env, destination, path);
+		}
+	}
+	(*env)->DeleteLocalRef(env, destination);
+}
+
 static void bridge_message(WebKitUserContentManager *manager, JSCValue *message, gpointer user_data)
 {
 	WebKitWebView *web_view = WEBKIT_WEB_VIEW(user_data);
@@ -226,12 +353,24 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	g_signal_connect(G_OBJECT(webview), "run-javascript-dialog", G_CALLBACK(web_view_js_dialog), NULL);
 	g_signal_connect(G_OBJECT(webview), "notify::title", G_CALLBACK(web_view_title_notify), NULL);
 	g_signal_connect(G_OBJECT(webview), "notify::estimated-load-progress", G_CALLBACK(web_view_progress_notify), NULL);
+	g_signal_connect(G_OBJECT(webview), "run-file-chooser", G_CALLBACK(run_file_chooser_cb), NULL);
+	g_signal_connect(G_OBJECT(webview), "load-failed-with-tls-errors", G_CALLBACK(load_failed_with_tls_errors_cb), NULL);
+	g_signal_connect(G_OBJECT(webview), "enter-fullscreen", G_CALLBACK(enter_fullscreen_cb), NULL);
 	{
 		WebKitUserContentManager *content_manager = webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(webview));
 
 		g_signal_connect(content_manager, "script-message-received::ATL_BRIDGE",
 			G_CALLBACK(bridge_message), webview);
 		webkit_user_content_manager_register_script_message_handler(content_manager, "ATL_BRIDGE", NULL);
+	}
+	{
+		static gboolean download_handler_connected = FALSE;
+
+		if (!download_handler_connected) {
+			download_handler_connected = TRUE;
+			g_signal_connect(webkit_web_context_get_default(), "download-started",
+				G_CALLBACK(download_started_cb), NULL);
+		}
 	}
 	return _INTPTR(webview);
 }
@@ -469,4 +608,57 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1setBridgeScript(JNIEn
 		WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
 	webkit_user_content_manager_add_script(manager, user_script);
 	webkit_user_script_unref(user_script);
+}
+
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1completeFileChooser(JNIEnv *env, jobject this, jint request_id, jobjectArray uri_strings)
+{
+	WebKitFileChooserRequest *request;
+	guint count;
+	guint i;
+	const gchar **files;
+	jstring *kept;
+
+	(void)this;
+	if (!pending_file_choosers)
+		return;
+	request = (WebKitFileChooserRequest *)g_hash_table_lookup(pending_file_choosers,
+		GINT_TO_POINTER((gint)request_id));
+	if (!request)
+		return;
+	g_hash_table_remove(pending_file_choosers, GINT_TO_POINTER((gint)request_id));
+	count = uri_strings ? (guint)(*env)->GetArrayLength(env, uri_strings) : 0;
+	if (count == 0) {
+		webkit_file_chooser_request_cancel(request);
+		g_object_unref(request);
+		return;
+	}
+	files = g_new0(const gchar *, count + 1);
+	kept = g_new0(jstring, count);
+	for (i = 0; i < count; i++) {
+		jstring value = (jstring)(*env)->GetObjectArrayElement(env, uri_strings, (jsize)i);
+
+		kept[i] = value;
+		files[i] = value ? (*env)->GetStringUTFChars(env, value, NULL) : NULL;
+	}
+	webkit_file_chooser_request_select_files(request, files);
+	for (i = 0; i < count; i++) {
+		if (files[i])
+			(*env)->ReleaseStringUTFChars(env, kept[i], files[i]);
+		if (kept[i])
+			(*env)->DeleteLocalRef(env, kept[i]);
+	}
+	g_free(files);
+	g_free(kept);
+	g_object_unref(request);
+}
+
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1exitFullscreen(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	GtkRoot *root;
+
+	(void)env;
+	(void)this;
+	root = gtk_widget_get_root(GTK_WIDGET(_PTR(widget_ptr)));
+	if (GTK_IS_WINDOW(root))
+		gtk_window_unfullscreen(GTK_WINDOW(root));
 }

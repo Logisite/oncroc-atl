@@ -15,7 +15,9 @@ public class SslError {
 	private final String url;
 	private final int primaryError;
 
-	SslError(String url, int primaryError) {
+	// Public in ATL (the SDK keeps this framework-internal)
+	// because the WebView bridge lives in android.webkit.
+	public SslError(String url, int primaryError) {
 		this.url = url;
 		this.primaryError = primaryError;
 	}
