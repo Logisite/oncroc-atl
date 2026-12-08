@@ -59,6 +59,91 @@ static GskRenderNode *patch_node(GskRenderNode *node, GskRenderNode *old_child, 
 			gsk_render_node_unref(child);
 			break;
 		}
+		case GSK_OPACITY_NODE: {
+			GskRenderNode *child = patch_node(gsk_opacity_node_get_child(node), old_child, new_child);
+			if (child != gsk_opacity_node_get_child(node))
+				new_node = gsk_opacity_node_new(child, gsk_opacity_node_get_opacity(node));
+			else
+				new_node = gsk_render_node_ref(node);
+			gsk_render_node_unref(child);
+			break;
+		}
+		case GSK_ROUNDED_CLIP_NODE: {
+			GskRenderNode *child = patch_node(gsk_rounded_clip_node_get_child(node), old_child, new_child);
+			if (child != gsk_rounded_clip_node_get_child(node))
+				new_node = gsk_rounded_clip_node_new(child, gsk_rounded_clip_node_get_clip(node));
+			else
+				new_node = gsk_render_node_ref(node);
+			gsk_render_node_unref(child);
+			break;
+		}
+		case GSK_FILL_NODE: {
+			GskRenderNode *child = patch_node(gsk_fill_node_get_child(node), old_child, new_child);
+			if (child != gsk_fill_node_get_child(node))
+				new_node = gsk_fill_node_new(child, gsk_fill_node_get_path(node), gsk_fill_node_get_fill_rule(node));
+			else
+				new_node = gsk_render_node_ref(node);
+			gsk_render_node_unref(child);
+			break;
+		}
+		case GSK_COLOR_MATRIX_NODE: {
+			GskRenderNode *child = patch_node(gsk_color_matrix_node_get_child(node), old_child, new_child);
+			if (child != gsk_color_matrix_node_get_child(node))
+				new_node = gsk_color_matrix_node_new(child,
+					gsk_color_matrix_node_get_color_matrix(node),
+					gsk_color_matrix_node_get_color_offset(node));
+			else
+				new_node = gsk_render_node_ref(node);
+			gsk_render_node_unref(child);
+			break;
+		}
+		case GSK_SHADOW_NODE: {
+			GskRenderNode *child = patch_node(gsk_shadow_node_get_child(node), old_child, new_child);
+			if (child != gsk_shadow_node_get_child(node)) {
+				gsize n = gsk_shadow_node_get_n_shadows(node);
+				GskShadow shadows[n];
+				for (gsize i = 0; i < n; i++)
+					shadows[i] = *gsk_shadow_node_get_shadow(node, i);
+				new_node = gsk_shadow_node_new(child, shadows, n);
+			} else {
+				new_node = gsk_render_node_ref(node);
+			}
+			gsk_render_node_unref(child);
+			break;
+		}
+		case GSK_MASK_NODE: {
+			GskRenderNode *source = patch_node(gsk_mask_node_get_source(node), old_child, new_child);
+			GskRenderNode *mask = patch_node(gsk_mask_node_get_mask(node), old_child, new_child);
+			if (source != gsk_mask_node_get_source(node) || mask != gsk_mask_node_get_mask(node))
+				new_node = gsk_mask_node_new(source, mask, gsk_mask_node_get_mask_mode(node));
+			else
+				new_node = gsk_render_node_ref(node);
+			gsk_render_node_unref(source);
+			gsk_render_node_unref(mask);
+			break;
+		}
+		case GSK_BLEND_NODE: {
+			GskRenderNode *bottom = patch_node(gsk_blend_node_get_bottom_child(node), old_child, new_child);
+			GskRenderNode *top = patch_node(gsk_blend_node_get_top_child(node), old_child, new_child);
+			if (bottom != gsk_blend_node_get_bottom_child(node) || top != gsk_blend_node_get_top_child(node))
+				new_node = gsk_blend_node_new(bottom, top, gsk_blend_node_get_blend_mode(node));
+			else
+				new_node = gsk_render_node_ref(node);
+			gsk_render_node_unref(bottom);
+			gsk_render_node_unref(top);
+			break;
+		}
+		case GSK_COMPOSITE_NODE: {
+			GskRenderNode *child = patch_node(gsk_composite_node_get_child(node), old_child, new_child);
+			GskRenderNode *mask = patch_node(gsk_composite_node_get_mask(node), old_child, new_child);
+			if (child != gsk_composite_node_get_child(node) || mask != gsk_composite_node_get_mask(node))
+				new_node = gsk_composite_node_new(child, mask, gsk_composite_node_get_operator(node));
+			else
+				new_node = gsk_render_node_ref(node);
+			gsk_render_node_unref(child);
+			gsk_render_node_unref(mask);
+			break;
+		}
 		default:
 			new_node = gsk_render_node_ref(node);
 	}
