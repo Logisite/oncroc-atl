@@ -426,13 +426,24 @@ public abstract class Context {
 		if (intent.getComponent() != null) {
 			className = intent.getComponent().getClassName();
 		} else {
-			int best_score = -5;
+			int bestScore = -1;
+			int bestPriority = Integer.MIN_VALUE;
 			for (PackageParser.Activity activity : primary.pkg.activities) {
 				for (PackageParser.IntentInfo intentInfo : activity.intents) {
+					// Implicit starts only resolve to filters
+					// declaring CATEGORY_DEFAULT, as on Android:
+					// the system adds that category requirement
+					// for startActivity resolution.
+					if (!intentInfo.hasCategory(Intent.CATEGORY_DEFAULT))
+						continue;
 					int score = intentInfo.match(intent.getAction(), intent.getType(), intent.getScheme(), intent.getData(), intent.getCategories(), "Context");
-					if (score > best_score && score > 0) {
+					if (score <= 0)
+						continue;
+					int priority = intentInfo.getPriority();
+					if (priority > bestPriority || (priority == bestPriority && score > bestScore)) {
 						className = activity.className;
-						best_score = score;
+						bestPriority = priority;
+						bestScore = score;
 					}
 				}
 			}

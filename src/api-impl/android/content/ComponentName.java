@@ -16,6 +16,7 @@
 
 package android.content;
 
+import android.os.Parcel;
 import android.os.Parcelable;
 import java.io.PrintWriter;
 import java.lang.Comparable;
@@ -77,6 +78,23 @@ public final class ComponentName implements Cloneable, Comparable<ComponentName>
 	public ComponentName(Context pkg, Class<?> cls) {
 		mPackage = pkg.getPackageName();
 		mClass = cls.getName();
+	}
+
+	public ComponentName(Parcel in) {
+		mPackage = in.readString();
+		mClass = in.readString();
+	}
+
+	public static ComponentName createRelative(Context pkg, String cls) {
+		if (cls.startsWith("."))
+			cls = pkg.getPackageName() + cls;
+		return new ComponentName(pkg, cls);
+	}
+
+	public static ComponentName createRelative(String pkg, String cls) {
+		if (cls.startsWith("."))
+			cls = pkg + cls;
+		return new ComponentName(pkg, cls);
 	}
 
 	public ComponentName clone() {
@@ -268,4 +286,28 @@ public final class ComponentName implements Cloneable, Comparable<ComponentName>
 	public int describeContents() {
 		return 0;
 	}
+
+	@Override
+	public void writeToParcel(Parcel out, int flags) {
+		writeToParcel(this, out);
+	}
+
+	public static void writeToParcel(ComponentName componentName, Parcel out) {
+		out.writeString(componentName != null ? componentName.mPackage : null);
+		out.writeString(componentName != null ? componentName.mClass : null);
+	}
+
+	public static ComponentName readFromParcel(Parcel in) {
+		return new ComponentName(in);
+	}
+
+	public static final Parcelable.Creator<ComponentName> CREATOR = new Parcelable.Creator<ComponentName>() {
+		public ComponentName createFromParcel(Parcel in) {
+			return new ComponentName(in);
+		}
+
+		public ComponentName[] newArray(int size) {
+			return new ComponentName[size];
+		}
+	};
 }

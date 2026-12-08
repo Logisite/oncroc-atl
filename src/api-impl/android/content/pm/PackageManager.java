@@ -2230,8 +2230,8 @@ public class PackageManager {
 	 * @see #GET_RESOLVED_FILTER
 	 */
 	public ResolveInfo resolveActivity(Intent intent, int flags) {
-		ResolveInfo info = null;
 		ActivityInfo activity_info = null;
+		IntentFilter best_filter = null;
 
 		if (intent.getComponent() != null) {
 			for (PackageParser.Activity activity : ATLLoadedApp.getPrimaryApplication().pkg.activities) {
@@ -2239,11 +2239,22 @@ public class PackageManager {
 					activity_info = activity.info;
 			}
 		} else {
+			boolean defaultOnly = (flags & MATCH_DEFAULT_ONLY) != 0;
+			int bestScore = -1;
+			int bestPriority = Integer.MIN_VALUE;
 			for (PackageParser.Activity activity : ATLLoadedApp.getPrimaryApplication().pkg.activities) {
 				for (PackageParser.IntentInfo intentInfo : activity.intents) {
-					if (intentInfo.matchAction(intent.getAction())) {
+					if (defaultOnly && !intentInfo.hasCategory(Intent.CATEGORY_DEFAULT))
+						continue;
+					int score = intentInfo.match(intent.getAction(), intent.getType(), intent.getScheme(), intent.getData(), intent.getCategories(), "PackageManager");
+					if (score <= 0)
+						continue;
+					int priority = intentInfo.getPriority();
+					if (priority > bestPriority || (priority == bestPriority && score > bestScore)) {
 						activity_info = activity.info;
-						break;
+						best_filter = intentInfo;
+						bestPriority = priority;
+						bestScore = score;
 					}
 				}
 			}
@@ -2253,10 +2264,10 @@ public class PackageManager {
 			return null;
 		}
 
-		info = new ResolveInfo();
-		info.activityInfo.exported = true;
+		ResolveInfo info = new ResolveInfo();
 		info.activityInfo = activity_info;
-
+		if ((flags & GET_INTENT_FILTERS) != 0)
+			info.filter = best_filter != null ? best_filter : new IntentFilter();
 		return info;
 	}
 
@@ -2292,7 +2303,8 @@ public class PackageManager {
 	 * @hide
 	 */
 	public ResolveInfo resolveActivityAsUser(Intent intent, int flags, int userId) {
-		return null;
+		// ATL runs a single user; userId is accepted and ignored.
+		return resolveActivity(intent, flags);
 	}
 
 	/**
@@ -2327,12 +2339,53 @@ public class PackageManager {
 			ri.filter.addDataScheme("https");
 			return Arrays.asList(ri);
 		}
-		/* FIXME - we may need to return more than one */
-		ResolveInfo info = resolveActivity(intent, flags);
-		if (info != null)
-			return Arrays.asList(info);
-		else
-			return Collections.emptyList();
+		boolean defaultOnly = (flags & MATCH_DEFAULT_ONLY) != 0;
+		boolean wantFilters = (flags & GET_INTENT_FILTERS) != 0;
+		List<ResolveInfo> results = new ArrayList<ResolveInfo>();
+		List<Integer> priorities = new ArrayList<Integer>();
+		List<Integer> matchScores = new ArrayList<Integer>();
+		for (PackageParser.Activity activity : ATLLoadedApp.getPrimaryApplication().pkg.activities) {
+			IntentFilter bestFilter = null;
+			int bestScore = -1;
+			int bestPriority = Integer.MIN_VALUE;
+			for (PackageParser.IntentInfo intentInfo : activity.intents) {
+				if (defaultOnly && !intentInfo.hasCategory(Intent.CATEGORY_DEFAULT))
+					continue;
+				int score = intentInfo.match(intent.getAction(), intent.getType(), intent.getScheme(), intent.getData(), intent.getCategories(), "PackageManager");
+				if (score <= 0)
+					continue;
+				int priority = intentInfo.getPriority();
+				if (priority > bestPriority || (priority == bestPriority && score > bestScore)) {
+					bestFilter = intentInfo;
+					bestPriority = priority;
+					bestScore = score;
+				}
+			}
+			if (bestFilter != null) {
+				ResolveInfo info = new ResolveInfo();
+				info.activityInfo = activity.info;
+				if (wantFilters)
+					info.filter = bestFilter;
+				results.add(info);
+				priorities.add(bestPriority);
+				matchScores.add(bestScore);
+			}
+		}
+		List<Integer> order = new ArrayList<Integer>();
+		for (int i = 0; i < results.size(); i++)
+			order.add(i);
+		Collections.sort(order, new Comparator<Integer>() {
+			public int compare(Integer left, Integer right) {
+				int byPriority = Integer.compare(priorities.get(right), priorities.get(left));
+				if (byPriority != 0)
+					return byPriority;
+				return Integer.compare(matchScores.get(right), matchScores.get(left));
+			}
+		});
+		List<ResolveInfo> sorted = new ArrayList<ResolveInfo>();
+		for (Integer index : order)
+			sorted.add(results.get(index));
+		return sorted;
 	}
 
 	/**
@@ -2356,7 +2409,8 @@ public class PackageManager {
 	 */
 	public List<ResolveInfo> queryIntentActivitiesAsUser(Intent intent,
 	                                                     int flags, int userId) {
-		return new ArrayList<ResolveInfo>();
+		// ATL runs a single user; userId is accepted and ignored.
+		return queryIntentActivities(intent, flags);
 	}
 
 	/**
