@@ -477,6 +477,27 @@ public class Canvas {
 		drawRoundRect(rect.left, rect.top, rect.right, rect.bottom, rx, ry, paint);
 	}
 
+	public void drawDoubleRoundRect(RectF outer, float outerRx, float outerRy, RectF inner, float innerRx, float innerRy, Paint paint) {
+		drawDoubleRoundRect(outer,
+			new float[] {outerRx, outerRy, outerRx, outerRy, outerRx, outerRy, outerRx, outerRy},
+			inner,
+			new float[] {innerRx, innerRy, innerRx, innerRy, innerRx, innerRy, innerRx, innerRy},
+			paint);
+	}
+
+	public void drawDoubleRoundRect(RectF outer, float[] outerRadii, RectF inner, float[] innerRadii, Paint paint) {
+		Path outer_path = new Path();
+		Path inner_path = new Path();
+		int save_count = save();
+		outer_path.addRoundRect(outer, outerRadii, Path.Direction.CW);
+		inner_path.addRoundRect(inner, innerRadii, Path.Direction.CW);
+		/* Android draws the ring between the two rects: clip
+		 * out the inner shape, then paint the outer one. */
+		clipOutPath(inner_path);
+		drawPath(outer_path, paint);
+		restoreToCount(save_count);
+	}
+
 	public void getMatrix(Matrix matrix) {
 		synchronized (bitmap) {
 			gsk_canvas.snapshot = bitmap.getSnapshot();
