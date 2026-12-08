@@ -941,8 +941,13 @@ public class VectorDrawable extends Drawable {
 		// we offset to (0, 0);
 		mTmpBounds.offsetTo(0, 0);
 
-		if (direct_draw_override) {
-			mVectorState.mVPathRenderer.draw(canvas, scaledWidth, scaledHeight, null);
+		/* On a hardware-accelerated canvas (ATL's GSK canvas is one),
+		 * draw the vector directly. The cached-bitmap path needs a
+		 * software rasterizer to fill the bitmap, which a display-list
+		 * canvas is not, so the cache would stay blank. This mirrors
+		 * Android, which also draws directly into hardware canvases. */
+		if (direct_draw_override || canvas.isHardwareAccelerated()) {
+			mVectorState.mVPathRenderer.draw(canvas, scaledWidth, scaledHeight, colorFilter);
 		} else {
 			mVectorState.createCachedBitmapIfNeeded(scaledWidth, scaledHeight);
 			if (!mAllowCaching) {
