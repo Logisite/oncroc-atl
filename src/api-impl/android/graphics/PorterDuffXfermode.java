@@ -35,4 +35,8 @@ public class PorterDuffXfermode extends Xfermode {
 	public PorterDuffXfermode(PorterDuff.Mode mode) {
 		porterDuffMode = mode.nativeInt;
 	}
+
+	public int getMode() {
+		return porterDuffMode;
+	}
 }

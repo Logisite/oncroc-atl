@@ -175,16 +175,20 @@ public class GskCanvas extends RecordingCanvas {
 
 	@Override
 	public void drawPath(Path path, Paint paint) {
-		if (path != null)
+		if (path != null) {
+			boolean pushed = push_xfermode(paint);
 			native_drawPath(snapshot, path.getGskPath(), path.getFillType().fill_rule, paint != null ? paint.paint : default_paint.paint);
+			if (pushed)
+				native_pop(snapshot, 1);
+		}
 	}
 
 	@Override
 	public void drawRect(float left, float top, float right, float bottom, Paint paint) {
-		// TODO: implement xfermode using gtk_snapshot_push_composite in GTK >= 4.22
-		if (paint != null && paint.getXfermode() != null)
-			return;
+		boolean pushed = push_xfermode(paint);
 		native_drawRect(snapshot, left, top, right, bottom, paint != null ? paint.paint : default_paint.paint);
+		if (pushed)
+			native_pop(snapshot, 1);
 	}
 
 	@Override
@@ -210,7 +214,10 @@ public class GskCanvas extends RecordingCanvas {
 
 	@Override
 	public void drawRoundRect(float left, float top, float right, float bottom, float rx, float ry, Paint paint) {
+		boolean pushed = push_xfermode(paint);
 		native_drawRoundRect(snapshot, left, top, right, bottom, rx, ry, paint != null ? paint.paint : default_paint.paint);
+		if (pushed)
+			native_pop(snapshot, 1);
 	}
 
 	@Override
@@ -236,6 +243,15 @@ public class GskCanvas extends RecordingCanvas {
 		drawRenderNode(node.getViewNode());
 	}
 
+	private boolean push_xfermode(Paint paint) {
+		if (paint == null)
+			return false;
+		Xfermode xfermode = paint.getXfermode();
+		if (!(xfermode instanceof PorterDuffXfermode))
+			return false;
+		return native_push_xfermode(snapshot, ((PorterDuffXfermode)xfermode).getMode());
+	}
+
 	protected native void native_drawBitmap(long snapshot, long texture, int x, int y, int width, int height, long paint);
 	protected native void native_drawBitmap(long snapshot, long texture, int x, int y, int width, int height, int src_x, int src_y, int src_width, int src_height, long paint);
 	protected native void native_drawRect(long snapshot, float left, float top, float right, float bottom, long paint);
@@ -254,6 +270,7 @@ public class GskCanvas extends RecordingCanvas {
 	protected native void native_clipPath(long snapshot, long path, int fill_rule);
 	protected native void native_clipPathDifference(long snapshot, long path, int fill_rule);
 	protected native void native_pushOpacity(long snapshot, float alpha);
+	protected native boolean native_push_xfermode(long snapshot, int mode);
 	protected native void native_pop(long snapshot, int pop_count);
 	protected native void native_drawRenderNode(long snapshot, long render_node);
 }

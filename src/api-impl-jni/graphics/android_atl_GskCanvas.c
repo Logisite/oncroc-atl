@@ -300,6 +300,42 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1pushOpacity(JNIEnv *en
 	gtk_snapshot_push_opacity(((GtkSnapshot *)_PTR(snapshot_ptr)), alpha);
 }
 
+JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1push_1xfermode(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jint mode)
+{
+	GtkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
+
+	(void)env;
+	(void)this_class;
+	/* mode is android.graphics.PorterDuff.Mode.nativeInt (PorterDuff.java:
+	 * CLEAR 0, SRC 1, DST 2, SRC_OVER 3, DST_OVER 4, SRC_IN 5, DST_IN 6,
+	 * SRC_OUT 7, DST_OUT 8, SRC_ATOP 9, DST_ATOP 10, XOR 11, DARKEN 12,
+	 * LIGHTEN 13, MULTIPLY 14, SCREEN 15, ADD 16, OVERLAY 17).
+	 * GSK splits these into Porter-Duff compositing (exact) and
+	 * separable blending (exact for the 5 below). */
+	switch (mode) {
+#if GTK_CHECK_VERSION(4, 22, 0)
+	case 0: gtk_snapshot_push_composite(snapshot, GSK_PORTER_DUFF_CLEAR); return JNI_TRUE;
+	case 1: gtk_snapshot_push_composite(snapshot, GSK_PORTER_DUFF_SOURCE); return JNI_TRUE;
+	case 2: gtk_snapshot_push_composite(snapshot, GSK_PORTER_DUFF_DEST); return JNI_TRUE;
+	case 3: gtk_snapshot_push_composite(snapshot, GSK_PORTER_DUFF_SOURCE_OVER_DEST); return JNI_TRUE;
+	case 4: gtk_snapshot_push_composite(snapshot, GSK_PORTER_DUFF_DEST_OVER_SOURCE); return JNI_TRUE;
+	case 5: gtk_snapshot_push_composite(snapshot, GSK_PORTER_DUFF_SOURCE_IN_DEST); return JNI_TRUE;
+	case 6: gtk_snapshot_push_composite(snapshot, GSK_PORTER_DUFF_DEST_IN_SOURCE); return JNI_TRUE;
+	case 7: gtk_snapshot_push_composite(snapshot, GSK_PORTER_DUFF_SOURCE_OUT_DEST); return JNI_TRUE;
+	case 8: gtk_snapshot_push_composite(snapshot, GSK_PORTER_DUFF_DEST_OUT_SOURCE); return JNI_TRUE;
+	case 9: gtk_snapshot_push_composite(snapshot, GSK_PORTER_DUFF_SOURCE_ATOP_DEST); return JNI_TRUE;
+	case 10: gtk_snapshot_push_composite(snapshot, GSK_PORTER_DUFF_DEST_ATOP_SOURCE); return JNI_TRUE;
+	case 11: gtk_snapshot_push_composite(snapshot, GSK_PORTER_DUFF_XOR); return JNI_TRUE;
+#endif
+	case 12: gtk_snapshot_push_blend(snapshot, GSK_BLEND_MODE_DARKEN); return JNI_TRUE;
+	case 13: gtk_snapshot_push_blend(snapshot, GSK_BLEND_MODE_LIGHTEN); return JNI_TRUE;
+	case 14: gtk_snapshot_push_blend(snapshot, GSK_BLEND_MODE_MULTIPLY); return JNI_TRUE;
+	case 15: gtk_snapshot_push_blend(snapshot, GSK_BLEND_MODE_SCREEN); return JNI_TRUE;
+	case 17: gtk_snapshot_push_blend(snapshot, GSK_BLEND_MODE_OVERLAY); return JNI_TRUE;
+	default: return JNI_FALSE; /* ADD (16) has no GSK equivalent */
+	}
+}
+
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1clipPathDifference(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jlong path_ptr, jint fill_rule)
 {
 	GdkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
