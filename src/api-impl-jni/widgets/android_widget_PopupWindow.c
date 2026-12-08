@@ -24,9 +24,23 @@ JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1setContentView(JN
 
 static inline void set_offset(GtkPopover *popover, GtkWidget *anchor, int x, int y)
 {
-	/* FIXME: assumes GTK_POS_BOTTOM */
-	gtk_popover_set_offset(popover, x - gtk_widget_get_width(anchor) / 2, y - gtk_widget_get_height(anchor));
-	gtk_popover_set_pointing_to(popover, &(GdkRectangle){.x = 0, .y = 0, .width = gtk_widget_get_width(anchor), .height = gtk_widget_get_height(anchor)});
+	/* Android showAsDropDown semantics: the popup's top-left
+	 * sits at the anchor's bottom-left plus (x, y). GTK
+	 * centers a BOTTOM popover on its pointing rect, so the
+	 * pointing rect is the anchor's real rect in parent
+	 * coordinates and the horizontal offset compensates the
+	 * centering by half the width difference. */
+	GtkWidget *parent = gtk_widget_get_parent(anchor);
+	double anchor_x = 0, anchor_y = 0;
+	int width = gtk_widget_get_width(anchor);
+	int height = gtk_widget_get_height(anchor);
+	GtkRequisition popover_size;
+
+	gtk_widget_translate_coordinates(anchor, parent, 0, 0, &anchor_x, &anchor_y);
+	gtk_widget_get_preferred_size(GTK_WIDGET(popover), &popover_size, NULL);
+	gtk_popover_set_pointing_to(popover, &(GdkRectangle){
+		.x = (int)anchor_x, .y = (int)anchor_y, .width = width, .height = height});
+	gtk_popover_set_offset(popover, x + (width - popover_size.width) / 2, y);
 }
 
 static void on_closed_cb(GtkWidget *popover, jobject this)
