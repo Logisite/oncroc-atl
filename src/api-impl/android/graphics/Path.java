@@ -87,6 +87,10 @@ public class Path {
 		this.fillType = fillType;
 	}
 
+	public boolean isInverseFillType() {
+		return fillType.inverse;
+	}
+
 	public FillType getFillType() {
 		return fillType;
 	}
@@ -119,6 +123,10 @@ public class Path {
 		native_quad_to(getBuilder(), x1, y1, x2, y2);
 	}
 
+	public void conicTo(float x1, float y1, float x2, float y2, float weight) {
+		native_conic_to(getBuilder(), x1, y1, x2, y2, weight);
+	}
+
 	public void rMoveTo(float x, float y) {
 		native_rel_move_to(getBuilder(), x, y);
 	}
@@ -133,6 +141,10 @@ public class Path {
 
 	public void rQuadTo(float x1, float y1, float x2, float y2) {
 		native_rel_quad_to(getBuilder(), x1, y1, x2, y2);
+	}
+
+	public void rConicTo(float x1, float y1, float x2, float y2, float weight) {
+		native_rel_conic_to(getBuilder(), x1, y1, x2, y2, weight);
 	}
 
 	public void addArc(RectF oval, float startAngle, float sweepAngle) {
@@ -292,6 +304,8 @@ public class Path {
 	private static native void native_line_to(long builder, float x, float y);
 	private static native void native_cubic_to(long builder, float x1, float y1, float x2, float y2, float x3, float y3);
 	private static native void native_quad_to(long builder, float x1, float y1, float x2, float y2);
+	private static native void native_conic_to(long builder, float x1, float y1, float x2, float y2, float weight);
+	private static native void native_rel_conic_to(long builder, float x1, float y1, float x2, float y2, float weight);
 	private static native void native_arc_to(long builder, float left, float top, float right, float bottom, float startAngle, float sweepAngle, boolean forceMoveTo);
 	private static native void native_rel_move_to(long builder, float x, float y);
 	private static native void native_rel_line_to(long builder, float x, float y);

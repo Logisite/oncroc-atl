@@ -101,6 +101,16 @@ JNIEXPORT void JNICALL Java_android_graphics_Path_native_1quad_1to(JNIEnv *env, 
 	gsk_path_builder_quad_to(_PTR(builder_ptr), x1, y1, x2, y2);
 }
 
+JNIEXPORT void JNICALL Java_android_graphics_Path_native_1conic_1to(JNIEnv *env, jclass cls, jlong builder_ptr, jfloat x1, jfloat y1, jfloat x2, jfloat y2, jfloat weight)
+{
+	gsk_path_builder_conic_to(_PTR(builder_ptr), x1, y1, x2, y2, weight);
+}
+
+JNIEXPORT void JNICALL Java_android_graphics_Path_native_1rel_1conic_1to(JNIEnv *env, jclass cls, jlong builder_ptr, jfloat x1, jfloat y1, jfloat x2, jfloat y2, jfloat weight)
+{
+	gsk_path_builder_rel_conic_to(_PTR(builder_ptr), x1, y1, x2, y2, weight);
+}
+
 JNIEXPORT void JNICALL Java_android_graphics_Path_native_1rel_1move_1to(JNIEnv *env, jclass this, jlong builder_ptr, jfloat x, jfloat y)
 {
 	gsk_path_builder_rel_move_to(_PTR(builder_ptr), x, y);
