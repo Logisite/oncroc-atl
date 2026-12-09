@@ -1,4 +1,5 @@
 #include <graphene.h>
+#include <string.h>
 #include <gtk/gtk.h>
 #include <pango/pango.h>
 
@@ -39,26 +40,81 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJIIIIIIII
 		gtk_snapshot_pop(snapshot);
 }
 
+static int compare_color_stops(const void *a, const void *b)
+{
+	const GskColorStop *sa = a;
+	const GskColorStop *sb = b;
+
+	if (sa->offset < sb->offset)
+		return -1;
+	if (sa->offset > sb->offset)
+		return 1;
+	return 0;
+}
+
 static GskRenderNode *make_gradient_node(struct AndroidPaint *paint, const graphene_rect_t *bounds)
 {
 	GskColorStop *stops;
 	GskRenderNode *node;
-	graphene_point_t start = GRAPHENE_POINT_INIT(paint->grad_x0, paint->grad_y0);
-	graphene_point_t end = GRAPHENE_POINT_INIT(paint->grad_x1, paint->grad_y1);
+	int count = paint->grad_count;
+	int n = 0;
 	int i;
 
-	if (!paint->has_gradient || paint->grad_count <= 0)
+	if (!paint->has_gradient || count <= 0)
 		return NULL;
-	stops = g_new(GskColorStop, paint->grad_count);
-	for (i = 0; i < paint->grad_count; i++) {
-		stops[i].offset = paint->grad_positions ? paint->grad_positions[i]
-			: (paint->grad_count > 1 ? (float)i / (paint->grad_count - 1) : 0.0f);
-		stops[i].color = paint->grad_colors[i];
+
+	stops = g_new(GskColorStop, count + 2);
+	for (i = 0; i < count; i++) {
+		float offset = paint->grad_positions ? paint->grad_positions[i]
+			: (count > 1 ? (float)i / (count - 1) : 0.0f);
+		stops[n].offset = offset < 0.0f ? 0.0f : (offset > 1.0f ? 1.0f : offset);
+		stops[n].color = paint->grad_colors[i];
+		n++;
 	}
-	if (paint->grad_repeat)
-		node = gsk_repeating_linear_gradient_node_new(bounds, &start, &end, stops, paint->grad_count);
-	else
-		node = gsk_linear_gradient_node_new(bounds, &start, &end, stops, paint->grad_count);
+	qsort(stops, n, sizeof(GskColorStop), compare_color_stops);
+
+	/* Extend to the full 0..1 domain like Skia: before the first stop the
+	 * first color, after the last the last color, so CLAMP and REPEAT tile
+	 * exactly the same interval as Android. */
+	if (stops[0].offset > 0.0f) {
+		memmove(&stops[1], &stops[0], n * sizeof(GskColorStop));
+		stops[0].offset = 0.0f;
+		stops[0].color = stops[1].color;
+		n++;
+	}
+	if (stops[n - 1].offset < 1.0f) {
+		stops[n] = stops[n - 1];
+		stops[n].offset = 1.0f;
+		n++;
+	}
+
+	switch (paint->grad_type) {
+	case ANDROID_GRADIENT_RADIAL: {
+		graphene_point_t center = GRAPHENE_POINT_INIT(paint->grad_cx, paint->grad_cy);
+		if (paint->grad_repeat)
+			node = gsk_repeating_radial_gradient_node_new(bounds, &center, paint->grad_radius, paint->grad_radius, 0.0f, 1.0f, stops, n);
+		else
+			node = gsk_radial_gradient_node_new(bounds, &center, paint->grad_radius, paint->grad_radius, 0.0f, 1.0f, stops, n);
+		break;
+	}
+	case ANDROID_GRADIENT_SWEEP: {
+		graphene_point_t center = GRAPHENE_POINT_INIT(paint->grad_cx, paint->grad_cy);
+		/* GSK's conic gradient points up at rotation 0 and adds stops
+		 * clockwise; Android's sweep starts at 3 o'clock. */
+		node = gsk_conic_gradient_node_new(bounds, &center, 90.0f, stops, n);
+		break;
+	}
+	case ANDROID_GRADIENT_LINEAR:
+	default: {
+		graphene_point_t start = GRAPHENE_POINT_INIT(paint->grad_x0, paint->grad_y0);
+		graphene_point_t end = GRAPHENE_POINT_INIT(paint->grad_x1, paint->grad_y1);
+		if (paint->grad_repeat)
+			node = gsk_repeating_linear_gradient_node_new(bounds, &start, &end, stops, n);
+		else
+			node = gsk_linear_gradient_node_new(bounds, &start, &end, stops, n);
+		break;
+	}
+	}
 	g_free(stops);
 	return node;
 }

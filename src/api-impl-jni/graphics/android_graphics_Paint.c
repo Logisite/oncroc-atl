@@ -282,9 +282,8 @@ JNIEXPORT jint JNICALL Java_android_graphics_Paint_native_1get_1font_1metrics_1i
 	return height;
 }
 
-JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1setLinearGradient(JNIEnv *env, jobject this, jlong paint_ptr, jfloat x0, jfloat y0, jfloat x1, jfloat y1, jintArray colors, jfloatArray positions, jint repeat_kind)
+static void set_gradient_colors(struct AndroidPaint *paint, JNIEnv *env, jintArray colors, jfloatArray positions)
 {
-	struct AndroidPaint *paint = _PTR(paint_ptr);
 	jsize count = colors ? (*env)->GetArrayLength(env, colors) : 0;
 	jsize i;
 
@@ -315,13 +314,44 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1setLinearGradient(JNI
 		paint->grad_positions = malloc(count * sizeof(float));
 		(*env)->GetFloatArrayRegion(env, positions, 0, count, paint->grad_positions);
 	}
+	paint->grad_count = (int)count;
+	paint->has_gradient = TRUE;
+}
+
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1setLinearGradient(JNIEnv *env, jobject this, jlong paint_ptr, jfloat x0, jfloat y0, jfloat x1, jfloat y1, jintArray colors, jfloatArray positions, jint repeat_kind)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+
+	set_gradient_colors(paint, env, colors, positions);
+	paint->grad_type = ANDROID_GRADIENT_LINEAR;
 	paint->grad_x0 = x0;
 	paint->grad_y0 = y0;
 	paint->grad_x1 = x1;
 	paint->grad_y1 = y1;
 	paint->grad_repeat = (int)repeat_kind;
-	paint->grad_count = (int)count;
-	paint->has_gradient = TRUE;
+}
+
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1setRadialGradient(JNIEnv *env, jobject this, jlong paint_ptr, jfloat cx, jfloat cy, jfloat radius, jintArray colors, jfloatArray positions, jint repeat_kind)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+
+	set_gradient_colors(paint, env, colors, positions);
+	paint->grad_type = ANDROID_GRADIENT_RADIAL;
+	paint->grad_cx = cx;
+	paint->grad_cy = cy;
+	paint->grad_radius = radius;
+	paint->grad_repeat = (int)repeat_kind;
+}
+
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1setSweepGradient(JNIEnv *env, jobject this, jlong paint_ptr, jfloat cx, jfloat cy, jintArray colors, jfloatArray positions)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+
+	set_gradient_colors(paint, env, colors, positions);
+	paint->grad_type = ANDROID_GRADIENT_SWEEP;
+	paint->grad_cx = cx;
+	paint->grad_cy = cy;
+	paint->grad_repeat = 0;
 }
 
 JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1clearGradient(JNIEnv *env, jobject this, jlong paint_ptr)

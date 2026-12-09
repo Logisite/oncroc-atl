@@ -165,6 +165,15 @@ public class Paint {
 			native_setLinearGradient(paint, gradient.x0, gradient.y0, gradient.x1, gradient.y1,
 				gradient.colors, gradient.positions,
 				gradient.tileMode == Shader.TileMode.CLAMP ? 0 : 1);
+		} else if (shader instanceof RadialGradient) {
+			RadialGradient gradient = (RadialGradient)shader;
+			native_setRadialGradient(paint, gradient.cx, gradient.cy, gradient.radius,
+				gradient.colors, gradient.positions,
+				gradient.tileMode == Shader.TileMode.CLAMP ? 0 : 1);
+		} else if (shader instanceof SweepGradient) {
+			SweepGradient gradient = (SweepGradient)shader;
+			native_setSweepGradient(paint, gradient.cx, gradient.cy,
+				gradient.colors, gradient.positions);
 		} else {
 			native_clearGradient(paint);
 		}
@@ -482,6 +491,12 @@ public class Paint {
 
 	private native void native_setLinearGradient(long paint, float x0, float y0, float x1, float y1,
 	                                             int[] colors, float[] positions, int repeatKind);
+
+	private native void native_setRadialGradient(long paint, float cx, float cy, float radius,
+	                                             int[] colors, float[] positions, int repeatKind);
+
+	private native void native_setSweepGradient(long paint, float cx, float cy,
+	                                            int[] colors, float[] positions);
 
 	private native void native_clearGradient(long paint);
 }
