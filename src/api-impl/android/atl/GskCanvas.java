@@ -173,28 +173,47 @@ public class GskCanvas extends RecordingCanvas {
 			native_drawBitmap(snapshot, bitmap.getTexture(), dst.left, dst.top, dst.width(), dst.height(), src.left, src.top, src.width(), src.height(), paint != null ? paint.paint : default_paint.paint);
 	}
 
-	@Override
-	public void drawPath(Path path, Paint paint) {
-		if (path != null) {
-			boolean xfer = push_xfermode(paint);
-			boolean blur = push_blur(paint);
-			native_drawPath(snapshot, path.getGskPath(), path.getFillType().fill_rule, paint != null ? paint.paint : default_paint.paint);
-			if (blur)
-				native_pop(snapshot, 1);
-			if (xfer)
-				native_pop(snapshot, 1);
-		}
+	private void drawPathWithBlur(Path path, Paint paint) {
+		boolean blur = push_blur(paint);
+		native_drawPath(snapshot, path.getGskPath(), path.getFillType().fill_rule, paint != null ? paint.paint : default_paint.paint);
+		if (blur)
+			native_pop(snapshot, 1);
 	}
 
 	@Override
-	public void drawRect(float left, float top, float right, float bottom, Paint paint) {
-		boolean xfer = push_xfermode(paint);
+	public void drawPath(Path path, Paint paint) {
+		if (path == null)
+			return;
+		if (push_xfermode(paint)) {
+			/* A composite needs two images: the mask limits the
+			 * region, the child is composited with the background
+			 * using the Porter/Duff operator. Both are this draw. */
+			drawPathWithBlur(path, createMaskPaint(paint));
+			native_pop(snapshot, 1);
+			drawPathWithBlur(path, paint);
+			native_pop(snapshot, 1);
+		} else {
+			drawPathWithBlur(path, paint);
+		}
+	}
+
+	private void drawRectWithBlur(float left, float top, float right, float bottom, Paint paint) {
 		boolean blur = push_blur(paint);
 		native_drawRect(snapshot, left, top, right, bottom, paint != null ? paint.paint : default_paint.paint);
 		if (blur)
 			native_pop(snapshot, 1);
-		if (xfer)
+	}
+
+	@Override
+	public void drawRect(float left, float top, float right, float bottom, Paint paint) {
+		if (push_xfermode(paint)) {
+			drawRectWithBlur(left, top, right, bottom, createMaskPaint(paint));
 			native_pop(snapshot, 1);
+			drawRectWithBlur(left, top, right, bottom, paint);
+			native_pop(snapshot, 1);
+		} else {
+			drawRectWithBlur(left, top, right, bottom, paint);
+		}
 	}
 
 	@Override
@@ -218,15 +237,23 @@ public class GskCanvas extends RecordingCanvas {
 		native_drawLines(snapshot, points, offset, count, paint != null ? paint.paint : default_paint.paint);
 	}
 
-	@Override
-	public void drawRoundRect(float left, float top, float right, float bottom, float rx, float ry, Paint paint) {
-		boolean xfer = push_xfermode(paint);
+	private void drawRoundRectWithBlur(float left, float top, float right, float bottom, float rx, float ry, Paint paint) {
 		boolean blur = push_blur(paint);
 		native_drawRoundRect(snapshot, left, top, right, bottom, rx, ry, paint != null ? paint.paint : default_paint.paint);
 		if (blur)
 			native_pop(snapshot, 1);
-		if (xfer)
+	}
+
+	@Override
+	public void drawRoundRect(float left, float top, float right, float bottom, float rx, float ry, Paint paint) {
+		if (push_xfermode(paint)) {
+			drawRoundRectWithBlur(left, top, right, bottom, rx, ry, createMaskPaint(paint));
 			native_pop(snapshot, 1);
+			drawRoundRectWithBlur(left, top, right, bottom, rx, ry, paint);
+			native_pop(snapshot, 1);
+		} else {
+			drawRoundRectWithBlur(left, top, right, bottom, rx, ry, paint);
+		}
 	}
 
 	@Override
@@ -274,6 +301,17 @@ public class GskCanvas extends RecordingCanvas {
 		if (!(xfermode instanceof PorterDuffXfermode))
 			return false;
 		return native_push_xfermode(snapshot, ((PorterDuffXfermode)xfermode).getMode());
+	}
+
+	private Paint createMaskPaint(Paint paint) {
+		/* The mask only limits the region where the composite applies,
+		 * so it is the same geometry at full alpha without a color
+		 * filter. Cloning keeps stroke, path effect and shader intact. */
+		Paint mask = new Paint(paint);
+		mask.setAlpha(255);
+		mask.setColorFilter(null);
+		mask.setMaskFilter(paint.getMaskFilter());
+		return mask;
 	}
 
 	protected native void native_drawBitmap(long snapshot, long texture, int x, int y, int width, int height, long paint);
