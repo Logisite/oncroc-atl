@@ -180,12 +180,15 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1color_1matrix(JN
 	jfloat *m = (*env)->GetFloatArrayElements(env, matrix_array, NULL);
 
 	/* Android's ColorMatrix is 4x5 with the fifth column in 0..255
-	 * units; GSK's color matrix is 4x4 plus a normalized offset. */
+	 * units; GSK's color matrix is 4x4 plus a normalized offset.
+	 * graphene_matrix_init_from_float takes column-major values, so
+	 * Android's row-major linear part is transposed into it:
+	 * arr[col * 4 + row] = m[row * 5 + col]. */
 	graphene_matrix_init_from_float(&paint->color_matrix, (float[]){
-		m[0], m[1], m[2], m[3],
-		m[5], m[6], m[7], m[8],
-		m[10], m[11], m[12], m[13],
-		m[15], m[16], m[17], m[18],
+		m[0], m[5], m[10], m[15],
+		m[1], m[6], m[11], m[16],
+		m[2], m[7], m[12], m[17],
+		m[3], m[8], m[13], m[18],
 	});
 	graphene_vec4_init(&paint->color_offset, m[4] / 255.f, m[9] / 255.f, m[14] / 255.f, m[19] / 255.f);
 	paint->use_color_filter = true;
