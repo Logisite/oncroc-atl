@@ -141,15 +141,36 @@ JNIEXPORT jfloat JNICALL Java_android_graphics_Paint_native_1get_1text_1size(JNI
 JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1color_1filter(JNIEnv *env, jclass clazz, jlong paint_ptr, jint mode, jint color)
 {
 	struct AndroidPaint *paint = _PTR(paint_ptr);
+	float r = ((color >> 16) & 0xFF) / 255.f;
+	float g = ((color >> 8) & 0xFF) / 255.f;
+	float b = ((color >> 0) & 0xFF) / 255.f;
+	float a = ((color >> 24) & 0xFF) / 255.f;
+	if (mode == 5 /* PorterDuff.Mode.SRC_IN */) {
+		/* Exact SRC_IN for a source-only color matrix:
+		 * rgb = tint.rgb * src.a, alpha = tint.a * src.a.
+		 * graphene_matrix_init_from_float takes column-major values,
+		 * so the tint sits in the last column (the alpha column). */
+		graphene_matrix_init_from_float(&paint->color_matrix, (float[]){
+			0, 0, 0, 0,
+			0, 0, 0, 0,
+			0, 0, 0, 0,
+			r, g, b, a,
+		});
+		graphene_vec4_init(&paint->color_offset, 0, 0, 0, 0);
+		paint->use_color_filter = TRUE;
+		return;
+	}
+	/* Other modes are not yet expressible as a source-only matrix;
+	 * keep the previous approximation. */
 	/* clang-format off */
 	graphene_matrix_init_from_float(&paint->color_matrix, (float[]){
 		0, 0, 0, 0,
 		0, 0, 0, 0,
 		0, 0, 0, 0,
-		0, 0, 0, ((color >> 24) & 0xFF) / 255.f,
+		0, 0, 0, a,
 	});
 	/* clang-format on */
-	graphene_vec4_init(&paint->color_offset, ((color >> 16) & 0xFF) / 255.f, ((color >> 8) & 0xFF) / 255.f, ((color >> 0) & 0xFF) / 255.f, 0);
+	graphene_vec4_init(&paint->color_offset, r, g, b, 0);
 	paint->use_color_filter = mode != -1;
 }
 
